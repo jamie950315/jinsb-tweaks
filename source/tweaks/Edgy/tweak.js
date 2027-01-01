@@ -364,12 +364,16 @@ function play(rgb) {
     after(p.seconds * p.repeat + 0.15, () => { if (id !== runId || !ui) return; clearStyle(ui, ui.lastStyle); ui.win.setHidden_(true); });
   } catch (e) { log("Edgy: play", String(e)); }
 }
-function trigger(bundleId, previewRgb, source) {
+function trigger(bundleId, previewRgb, source, waited) {
   if (!on) return;
   const p = prefs();
   if (!previewRgb) {
-    if (!isScreenOn()) return;
     if (source === "lock" && (!p.lock || !isUILocked())) return;
+    if (!isScreenOn()) {
+      // A notification wakes a dark screen a moment after it is posted: look once more, then give up.
+      if (source === "lock" && !waited) after(0.7, () => trigger(bundleId, null, source, true));
+      return;
+    }
     const now = Date.now();
     if (bundleId && lastFire.id === bundleId && now - lastFire.t < 450) return;
     lastFire = { id: bundleId || "", t: now };
