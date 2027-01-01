@@ -1,11 +1,18 @@
 // Flurry for jinsb, iOS 27: render-server weather & ambient particles via CAEmitterLayer.
 // Styles: Snow (3-depth soft flakes), Rain (slanted streaks), Sakura (fluttering petals),
-// Fireflies (drifting blinking glows), Fireworks (nested rocket -> trail/burst -> sparks).
+// Fireflies (drifting blinking glows), Fireworks (5 saturated nested rocket shells, no timers).
 // Note: emitterShape "line" rotates emissionLongitude by -90 deg on iOS 27; use "rectangle" (h=1).
 const VERSION = "0.1.0";
 const FRONT_LEVEL = 99999900; // below Chroma edge glow (1e8), above SpringBoard UI
 const STYLES = ["Snow", "Rain", "Sakura", "Fireflies", "Fireworks"];
 const WHERE = ["Front", "Home"];
+const FW_COLORS = [
+  [1.0, 0.16, 0.24], // crimson red
+  [1.0, 0.78, 0.06], // vivid gold
+  [0.10, 0.90, 0.40], // emerald green
+  [0.14, 0.56, 1.0], // electric blue
+  [0.74, 0.24, 1.0], // bright violet
+];
 const TWO_PI = Math.PI * 2, HALF_PI = Math.PI / 2, REPEAT_FOREVER = 1e9;
 
 // Compact grayscale+alpha white sprites so CAEmitterCell.color tints them cleanly.
@@ -14,14 +21,17 @@ const SPRITES = {
   bokeh: "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAQAAADZc7J/AAACLUlEQVR42rWVP4saURTFV12dWTfOin8jrGS1GRZBQWyCiI2dLIiwlZDKQkhpaWGbYhubVPZWfgK7lNv6AfJRTn7vzcgmQQnJTDjNnXvPuf/em5krXV1AAiRDGPsC77w0qZSuQTqEsVM20R8TBOK0MnLk6iaEy1MG75kkv8uN2EGS1Tt5ugvh8ZTF69gkiUsJkjSaodotgryKKquiKqhgFfF4RFwY1zDPJAjkN8pBLem97vVBDTVBA+seT4lIDsYvKd6aN/IsVQrUrCPz1VJbHdDG8vHUiRRgZG2KxM8JzOymukerNT1Ab6unjxpoCAZYPTw+kRoMz3YR7uLUfprpcuSv0fCjuuprpLEmmoIJ1ghPl0gDRgGmiyJ5SmDqOywoT4sPkHpUHetZnzTXAsyxnvEMiTzCqMK8RWF7ONU37ZeY0qfOUE+aIVxqpTVYYS3wPBHpwqjDNGPYHkyClF1fnj03mbRPrZk+I/uijb6CDdYKz4xIH0YTZt6uMmUSmP07XJQiR+XT5Ih2FwhetNVOe7DDesGzIDKC4cMsonDMWQQJXFoqc9ot9j1m4iU1t0gP+gYOWFs8SyJjGC2YZRRukCDYwB33rUF7A3Y+p9qGuge96ghesXZ4VkQmMNowKyjsFt4SVJmtw5qmtLpm8j21j/oOjlh7PGsiUxgdmNX/kOCfR4i8xMjHGPkixXCVI79MkV/nGD4okT9pMXxUY/isx/BjieHXFsPP9a9/7z8AQXyVRdqpuz4AAAAASUVORK5CYII=",
   rain: "iVBORw0KGgoAAAANSUhEUgAAAAQAAABICAQAAAB7YpziAAABVElEQVR42k3RvS9DYRiG8aeqrX5qtdVP1S/aJhKJQSIxSCQMBoPBYDAYLCIWg8ViMUjEYrJYDEwWk4HJJBETg7/ldj1HIs1vuYY355z3Pib7Y8MRQhAjGI6Qwgh5RBBEFEHEEPKjcYx4JBBECkRYGYQ9sghiAsSoChj1mAQRUQURjxqIqBqIejRBxNRBzGMWxJgGGPOYAxHXPOIeCyASWkTClNQSkh7LIFJaQcqU1irSHusgMtpAxjSuTYx7bIHIahtZU047yBl32sWEKa895D32QRR0gIKpqCMUjeseY9JU0glKprJOUfY4A1HROSqmqi5QNSa5Qs1U1zXqpindYMoY6RYN07TuMG2s9YCmqaVHtExtPaFt7PeMjqmrV3RNM3rDjLHoO2ZNPX2iZ+rrC31j4x8MPL4x8DMf6PlzXtD1l96j6Z96iZrf/RAFX3UN6f+//Atvr1rmS/rxgQAAAABJRU5ErkJggg==",
   petal: "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAQAAADZc7J/AAACE0lEQVR42u2Vv4vTYBjHi4IouDi5iB0cBHcXhxvuBlcnwdnB2clF3ITbBEVEDkH/CBUX5RA8PfG4H9oz6Y/8apomMU2apslVkK/f901THZpri7iIfHghLf1+nud9kr6poPJnVP4L/qpgdHT05AD59febCwuyavYqQyoFGQ4wWlpIkF5Mt1MMkVAwWB1SlH3Ijs8tSFYSLWF4gD4irgGEIr03pyC+HLdjhmJGQ/S4hEIIh1fmEERL/WYfOSEC+FwRhJBsDk7OEITnw40QBQE8uFT05EYE8Z0ZguBZwFhPIqp34VARSF0kcKILhwj8G9/wC59Rm3TlNnIpRaulAu+099qDwJe46MAiHX4jhEGOElRLBN1rXVZzJzhoQ4fBHtyJ1Beq6yUC566DArF3m+EmNGocKfQKHpYI7DWx484Ym823UKfC5CehzKHquXtkqsB61MbvGGhAocKYaMf9rTunpgrMWyYElsRkfQU1qJyDRZ09hqIXnRNTBfolIzFQoLN+DZ/xlVMopOPeHpQ+B9qaxp/rElF/D7vY5xTEvTALflhXSwXNaktvIUfU3yY1XhVS2dvTQx/lxnKDFZsMqWx/i3zhGIVQy1nXzs34N9ZX6oyobH0HH/GJGhW5lLxsnZ3jPFDOKIHCylt4T8WevJV1Shq3FzjS9h/vMvwOm3KMCtT76rGFT+UN5S172HlTW/7H30w/AbGHIaPemekIAAAAAElFTkSuQmCC",
-  glow: "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAQAAADZc7J/AAABiklEQVR42q2VPW7CQBCFIeCAHAxWsCUkC4QoUBrLUjpKNxwgJaVbDsBBOAMn8k24wMvnH2D5SYLi9WtmZ+a92Rnbuy21muGvhDb4l0D7AZ4WqNJfSnRAZf0g8ohcEbvAqVHYnbPMLwIVvVNSX9VTv0aPlVOL3Eg8ojsl1dVAnobAw3JLGede4pZe1C7Inny9K1AIAiwfTyFS7ONKwhSoqvf1ppHGmijSTHMww5rgGRHpn3dxI2DSfapGWuhDsRIQYy3whETuJEyBLl261Ak11RLiSqnWIMVK8EyJjMjo1W0YAkVPVX2PrUYkf0L7UqYtyLBSPEsiYzKqPdRzMOu/ou7T7YJ6qTbaaa8D2GNt8CREJmS4ZJ73cN3AgHlHdLyi5g5qriPIsXZ4VkQiMgZmExeBqoGAmcdUy6ib6/TkrDK8MdGgbsIQuExgyJjmbHVN5wdqn54jqy3ehGhIljEFKwKNW7A0xIavseGH1PhTtvAzNf6dLRwojY80C4eqhWPdwsVi5Wqzcrk+jW+jdlVZJLVMiQAAAABJRU5ErkJggg==",
-  spark: "iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAQAAAC1+jfqAAAAfklEQVR42pWRUQ7AEBBEEYmIROICfp3FRdzH0ZxoOm0qfLSl3s/YnbUsAfHNvJETDwYJBX2jhmWkNQwcPHFUultG2iIgIpFIZbulH24YTMgoJFMFRq5Gvd6xLqOikUoVGdGzwbOqMHmuRpUY+WdYtFhccvnMjUFtjHrjs144AHzfFlQ8qBXhAAAAAElFTkSuQmCC",
+  glow: "iVBORw0KGgoAAAANSUhEUgAAACgAAAAoCAQAAAAm93DmAAACfElEQVR42r2Wu04qURSGPRdAQMALSBiNaCIxDhWJscCChMrEkFDRUphYWNjaWFNRnRfwEWh9CB/AF+AJfID/fHuGgZlhJCdmz5lVsGetf32stWbPZUtbdm1z+McX9i2gn/ozwTZCv4b5yb+w3yEz5yvsPwGDynxUBsuGzJwH2MRKk2sLYFnltK28CgvLc5bzsGHoBmCAMzCDKqiokspYBTO/JTwFD+tD15DJuKwH2wGwq31VVdMhVmO1j6dMxECzSch1XMbDFUnbA1CXo2OdqImdsHLwVImUUWx7zceQYWBQXR5xRQekHulU57qQqzbmsjrHc0TkAEUR5arKGND8R9CswVXVoKYWmI6u1dUN1mXVwdMi0kBRWVRpkMsao/VlljhHZ7okvau+bjXQEBuw6uPpEDlDESAz4Rqj7eYYdpl2GiS4ulJPdxpprAc9Yg+sRnh6RFwUDZRlMnLhtuP17TDwOi1dktSnqrGe9KKJptiE1ROeIZErFE2Ue2REalxdXzM/U1+Vobdoq0fivZ4BvWqmN2zGaornnkgPRQtl1avRzHFxrcP15ZjILv96yuC7tDYm+Q+Yd831ic1ZzfA8E7lD0UZZJ6PobfNFjdGGS2xch63RoakR7U0BfCh8fOCZEhmh6KB0yCiFmw6A/v4zDR+z2665nmMm9kpN8eMd7wvRW1QXqE3T+WXTEaCZYI37waWdAdd0QjXzNeAc74ToAJWLuhaZYgxY4Y5tMpsbxv5Ia29MLn584p0SHaJqoz4k6/8BLbds9aJY3zaWN7blW8/6wyGFx5f1B2wKrwDrL6kUXqPWX/QpfIqk8LGUwudcCh+cqXwSp/LR/k37C75QEWJLIAClAAAAAElFTkSuQmCC",
+  spark: "iVBORw0KGgoAAAANSUhEUgAAABQAAAAUCAQAAAAngNWGAAAAxUlEQVR42pWTsQ2DMBREwQgJZCEqCloqd5mBLTwBqzBElmAL1mCTy0NAIG5i+5rP/YfPGDtTFig/FfghYlScMr/4EytUqpJVgyxViZOH4I5VatVrkEMDVYvzRW+sVgcwymtCnsrh1Bd6z9bpRXvWohUtVB6nu2Y9wJIYR+OtTdfYePK4Ld0TNLzVEzU/sAOdcXu6Zgf3YMviPXHhWHAHuoQfYEPExMrCseI6uulgVHT0xyRsT/SGR//ChEORcMwSDu6fq/ABCD3uvAhCyAsAAAAASUVORK5CYII=",
 };
 
 const clamp = (v, lo, hi, fb) => { const n = Number(v); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : fb; };
+const mixW = (rgb, t) => [rgb[0] + (1 - rgb[0]) * t, rgb[1] + (1 - rgb[1]) * t, rgb[2] + (1 - rgb[2]) * t];
 const has = (o, s) => !!o && !!o.respondsToSelector_(s);
 const ask = (o, s) => has(o, s) ? o[s]() : null;
-const classHas = (n, s) => { const c = cls(n); return !!c && !!c.instancesRespondToSelector_(s); };
+const clsCache = Object.create(null);
+const C = n => (n in clsCache ? clsCache[n] : (clsCache[n] = cls(n) || null));
+const classHas = (n, s) => { const c = C(n); return !!c && !!c.instancesRespondToSelector_(s); };
 const warned = new Set();
 const warnOnce = (k, m) => { if (!warned.has(k)) { warned.add(k); log("Flurry:", m); } };
 
@@ -47,14 +57,15 @@ const cfg = () => {
     apps: !!pref("apps"),
   };
 };
+const layoutKey = c => [c.style, c.where, c.amount, c.size, c.speed, c.wind, c.color ? c.color.join(",") : ""].join("|");
 
 // Keep UIImage / UIColor alive so CGImage and CGColor pointers remain valid across calls.
 const spriteCache = new Map(), colorCache = new Map();
 function spriteCG(name) {
   let e = spriteCache.get(name);
   if (e) return e.cg;
-  const data = SPRITES[name] ? cls("NSData").alloc().initWithBase64EncodedString_options_(SPRITES[name], 0) : null;
-  const ui = data ? cls("UIImage").imageWithData_scale_(data, 2) : null;
+  const data = SPRITES[name] ? C("NSData").alloc().initWithBase64EncodedString_options_(SPRITES[name], 0) : null;
+  const ui = data ? C("UIImage").imageWithData_scale_(data, 2) : null;
   if (!ui) { warnOnce("sprite-" + name, "failed to decode sprite " + name); return null; }
   return (spriteCache.set(name, e = { ui, cg: ui.performSelector_("CGImage") }), e.cg);
 }
@@ -63,13 +74,13 @@ function colorPtr(rgb, a) {
   let e = colorCache.get(key);
   if (!e) {
     if (colorCache.size >= 64) colorCache.delete(colorCache.keys().next().value);
-    const ui = cls("UIColor").colorWithRed_green_blue_alpha_(rgb[0], rgb[1], rgb[2], alpha);
+    const ui = C("UIColor").colorWithRed_green_blue_alpha_(rgb[0], rgb[1], rgb[2], alpha);
     colorCache.set(key, e = { ui, ptr: ui.CGColor() });
   }
   return e.ptr;
 }
 function cell(name, sprite, o) {
-  const c = cls("CAEmitterCell").emitterCell();
+  const c = C("CAEmitterCell").emitterCell();
   c.setName_(name);
   if (sprite) c.setContents_(spriteCG(sprite));
   const map = { birthRate: "setBirthRate_", lifetime: "setLifetime_", lifetimeRange: "setLifetimeRange_",
@@ -82,22 +93,72 @@ function cell(name, sprite, o) {
   if (o.color) c.setColor_(colorPtr(o.color, o.alpha));
   return c;
 }
+let easeTF = null;
 function sway(keyPath, base, amp, period) {
-  const a = cls("CABasicAnimation").animationWithKeyPath_(keyPath);
+  const a = C("CABasicAnimation").animationWithKeyPath_(keyPath);
   a.setFromValue_(base - amp); a.setToValue_(base + amp);
   a.setDuration_(period); a.setAutoreverses_(true); a.setRepeatCount_(REPEAT_FOREVER);
   a.setRemovedOnCompletion_(false);
-  const tf = cls("CAMediaTimingFunction");
-  if (tf) a.setTimingFunction_(tf.functionWithName_("easeInEaseOut"));
+  if (easeTF === null) { const tf = C("CAMediaTimingFunction"); easeTF = tf ? tf.functionWithName_("easeInEaseOut") : false; }
+  if (easeTF) a.setTimingFunction_(easeTF);
   return a;
 }
 function noImplicit(fn) {
-  const CAT = cls("CATransaction"); CAT.begin(); CAT.setDisableActions_(true);
+  const CAT = C("CATransaction"); CAT.begin(); CAT.setDisableActions_(true);
   try { fn(); } finally { CAT.commit(); }
 }
 
+function makeRocket(name, rgb, rate, rLife, vel, A, S, sV, wd) {
+  // Depth-2 cells only: depth-3 emitterCells trigger a white-square sprite bug on iOS 27.
+  // White rocket keeps child trail gold and burst sparks fully saturated (no parent tint loss).
+  const bTime = rLife - 0.05;
+  const trail = cell("tr", "spark", { birthRate: 52, lifetime: 0.44, lifetimeRange: 0.1,
+    velocity: 22, velocityRange: 10, lon: HALF_PI, range: 0.22, scale: 0.40 * S, scaleSpeed: -0.78 * S,
+    color: [1.0, 0.80, 0.22], alpha: 0.94, alphaSpeed: -2.1 });
+  const flash = cell("fl", "glow", { birthRate: 25, beginTime: bTime, duration: 0.04, lifetime: 0.38,
+    velocity: 0, scale: 3.0 * S, scaleSpeed: 3.2 * S, color: mixW(rgb, 0.48), alpha: 0.96, alphaSpeed: -2.4 });
+  const sparks = cell("sp", "spark", { birthRate: 2400, beginTime: bTime, duration: 0.04, lifetime: 1.85, lifetimeRange: 0.25,
+    velocity: 162 * sV, velocityRange: 18 * sV, xAcc: wd * 26, yAcc: 122, lon: 0, range: TWO_PI,
+    scale: 0.62 * S, scaleRange: 0.10 * S, scaleSpeed: -0.09 * S, color: rgb, alpha: 1.0, alphaSpeed: -0.46 });
+  const tails = cell("tl", "spark", { birthRate: 1200, beginTime: bTime + 0.03, duration: 0.04, lifetime: 1.45, lifetimeRange: 0.22,
+    velocity: 124 * sV, velocityRange: 24 * sV, xAcc: wd * 26, yAcc: 122, lon: 0, range: TWO_PI,
+    scale: 0.40 * S, scaleRange: 0.07 * S, scaleSpeed: -0.12 * S, color: mixW(rgb, 0.22), alpha: 0.85, alphaSpeed: -0.48 });
+  return cell(name, "spark", { birthRate: rate * A, lifetime: rLife, lifetimeRange: 0.14 / sV,
+    velocity: vel * sV, velocityRange: 60 * sV, xAcc: wd * 14, yAcc: 165 * sV, lon: -HALF_PI, range: 0.16,
+    scale: 0.56 * S, color: [1, 1, 1], alpha: 1.0, cells: [trail, flash, sparks, tails] });
+}
+
+function makeFireworkLayer(name, rgb, rate, rLife, vel, seed, W, H, A, S, sV, wd) {
+  const em = C("CAEmitterLayer").layer();
+  em.setFrame_([0, 0, W, H]); em.setOpacity_(1);
+  em.setEmitterPosition_([W / 2, H * 0.94]); em.setEmitterSize_([W * 0.62, 1]);
+  em.setEmitterShape_("rectangle"); em.setEmitterMode_("surface"); em.setRenderMode_("unordered");
+  em.setSeed_(seed);
+  em.setShadowColor_(colorPtr([0.02, 0.02, 0.06], 1)); em.setShadowOpacity_(0.48);
+  em.setShadowRadius_(2.8); em.setShadowOffset_([0, 0]);
+  em.setEmitterCells_([makeRocket(name, rgb, rate, rLife, vel, A, S, sV, wd)]);
+  return em;
+}
+
 function buildStyle(c, W, H) {
-  const em = cls("CAEmitterLayer").layer(), { amount: A, size: S, speed: V, wind: wd, color: custom } = c;
+  const { amount: A, size: S, speed: V, wind: wd, color: custom } = c;
+  if (c.style === "Fireworks") {
+    // Separate CAEmitterLayer per rocket color avoids an iOS 27 bug where emitterCells[1..N]
+    // with child cells render their parent sprite as a solid white square.
+    const host = C("CALayer").layer();
+    host.setFrame_([0, 0, W, H]); host.setOpacity_(c.opacity);
+    const sV = Math.sqrt(V);
+    const specs = custom
+      ? [[custom, 1.20, 1.44 / sV, 490, 101]]
+      : FW_COLORS.map((rgb, i) => [rgb, 0.26 + (i % 3) * 0.02, (1.30 + i * 0.08) / sV, 470 + (i % 3) * 28, 137 + i * 7919]);
+    const emitters = specs.map(([rgb, rate, rLife, vel, seed], i) => {
+      const e = makeFireworkLayer("r" + i, rgb, rate, rLife, vel, seed, W, H, A, S, sV, wd);
+      host.addSublayer_(e);
+      return e;
+    });
+    return { em: host, emitters, anims: [], offset: 4.0 };
+  }
+  const em = C("CAEmitterLayer").layer();
   em.setFrame_([0, 0, W, H]); em.setOpacity_(c.opacity);
   em.setEmitterShape_("rectangle"); em.setEmitterMode_("surface"); em.setRenderMode_("unordered");
   const anims = []; let offset = 0;
@@ -105,7 +166,6 @@ function buildStyle(c, W, H) {
   if (c.style === "Snow") {
     const col = custom || [0.96, 0.98, 1.0];
     em.setEmitterPosition_([W / 2 - wd * 110, -28]); em.setEmitterSize_([W + 260, 1]);
-    // Faint cool shadow keeps white flakes legible over bright wallpapers/widgets.
     em.setShadowColor_(colorPtr([0.08, 0.14, 0.25], 1)); em.setShadowOpacity_(0.22);
     em.setShadowRadius_(2.0); em.setShadowOffset_([0, 1]);
     const far = cell("far", "flake", { birthRate: 6.4 * A, lifetime: 22 / V, lifetimeRange: 4 / V,
@@ -126,7 +186,6 @@ function buildStyle(c, W, H) {
     const col = custom || [0.86, 0.93, 1.0], slant = Math.atan2(wd * 240, 620);
     const span = W * Math.abs(Math.cos(slant)) + H * Math.abs(Math.sin(slant)) + 140;
     const dropH = W * Math.abs(Math.sin(slant)) + H * Math.abs(Math.cos(slant));
-    // Rotate layer so streaks align with velocity while emitting straight along +y.
     em.setBounds_([0, 0, span, dropH + 120]); em.setPosition_([W / 2, H / 2]);
     em.setAffineTransform_([Math.cos(-slant), Math.sin(-slant), -Math.sin(-slant), Math.cos(-slant), 0, 0]);
     em.setEmitterPosition_([span / 2, -24]); em.setEmitterSize_([span + 40, 1]);
@@ -154,121 +213,104 @@ function buildStyle(c, W, H) {
                ["guF", sway("emitterCells.front.xAcceleration", wd * 52, 30, 2.7)]);
     offset = 20 / V;
   } else if (c.style === "Fireflies") {
-    em.setEmitterPosition_([W / 2, H / 2]); em.setEmitterSize_([W * 0.94, H * 0.9]);
-    em.setRenderMode_("additive");
-    const flash = cell("flash", "glow", { birthRate: 0.62, lifetime: 1.35, lifetimeRange: 0.35,
-      velocity: 0, scale: 1.35, scaleSpeed: -0.25, color: [1, 1, 1], alpha: 1.0, alphaSpeed: -0.74 });
-    const bugs = cell("bugs", "glow", { birthRate: 4.4 * A, lifetime: 9.5 / V, lifetimeRange: 3 / V,
-      velocity: 18 * V, velocityRange: 12 * V, xAcc: wd * 10, yAcc: -2, lon: 0, range: TWO_PI,
-      scale: 0.80 * S, scaleRange: 0.28 * S, color: custom || [1.0, 0.92, 0.36], alpha: 0.38, alphaRange: 0.18,
-      redRange: custom ? 0 : 0.16, greenRange: custom ? 0 : 0.24, blueRange: custom ? 0 : 0.08, cells: [flash] });
+    em.setEmitterPosition_([W / 2, H / 2]); em.setEmitterSize_([W * 0.92, H * 0.88]);
+    // Parent stays at alpha 1.0 so the child blink pulse is never dimmed by multiplication.
+    em.setShadowColor_(colorPtr([0.08, 0.12, 0.02], 1)); em.setShadowOpacity_(0.28);
+    em.setShadowRadius_(2.5); em.setShadowOffset_([0, 0]);
+    const flash = cell("fl", "glow", { birthRate: 0.55, lifetime: 2.3, lifetimeRange: 0.45,
+      velocity: 0, scale: 1.85 * S, scaleRange: 0.28 * S, scaleSpeed: -0.24 * S,
+      color: custom ? [1, 1, 1] : [0.96, 1.0, 0.46], alpha: 1.0, alphaSpeed: -0.44 });
+    const bugs = cell("bugs", "spark", { birthRate: 2.5 * A, lifetime: 10.5 / V, lifetimeRange: 2.5 / V,
+      velocity: 18 * V, velocityRange: 11 * V, xAcc: wd * 10, yAcc: -2, lon: 0, range: TWO_PI,
+      scale: 0.30 * S, scaleRange: 0.06 * S, color: custom || [0.84, 1.0, 0.22], alpha: 1.0,
+      redRange: custom ? 0 : 0.14, greenRange: custom ? 0 : 0.08, blueRange: custom ? 0 : 0.10, cells: [flash] });
     em.setEmitterCells_([bugs]);
     anims.push(["dr", sway("emitterCells.bugs.xAcceleration", wd * 10, 10, 4.2)]);
     offset = 12 / V;
-  } else { // Fireworks: nested rocket -> trail + apex burst -> sparks (no timers)
-    em.setEmitterPosition_([W / 2, H * 0.94]); em.setEmitterSize_([W * 0.66, 1]);
-    em.setRenderMode_("unordered");
-    em.setShadowColor_(colorPtr([0.05, 0.04, 0.10], 1)); em.setShadowOpacity_(0.35);
-    em.setShadowRadius_(2.5); em.setShadowOffset_([0, 0]);
-    const sV = Math.sqrt(V), rLife = 1.48 / sV;
-    const trail = cell("trail", "spark", { birthRate: 40, lifetime: 0.50, lifetimeRange: 0.12,
-      velocity: 20, velocityRange: 12, lon: HALF_PI, range: 0.25, scale: 0.46 * S, scaleSpeed: -0.75 * S,
-      alpha: 0.82, alphaSpeed: -1.65, color: custom ? [1, 1, 1] : [1.0, 0.90, 0.60] });
-    const sparks = cell("sparks", "spark", { birthRate: 2100, duration: 0.04, lifetime: 1.85, lifetimeRange: 0.38,
-      velocity: 160 * sV, velocityRange: 50 * sV, xAcc: wd * 32, yAcc: 115, lon: 0, range: TWO_PI,
-      scale: 1.12 * S, scaleRange: 0.34 * S, scaleSpeed: -0.32 * S, color: [1, 1, 1], alpha: 1.0, alphaSpeed: -0.54 });
-    const burst = cell("burst", null, { birthRate: 1, beginTime: rLife - 0.06, duration: 0.05,
-      lifetime: 2.0, velocity: 0, cells: [sparks] });
-    const rocket = cell("rocket", "spark", { birthRate: 1.05 * A, lifetime: rLife, lifetimeRange: 0.18 / sV,
-      velocity: 480 * sV, velocityRange: 90 * sV, xAcc: wd * 16, yAcc: 165 * sV, lon: -HALF_PI, range: 0.14,
-      scale: 0.64 * S, color: custom || [1.0, 0.84, 0.78], alpha: 1.0,
-      redRange: custom ? 0 : 0.70, greenRange: custom ? 0 : 0.90, blueRange: custom ? 0 : 0.95,
-      cells: [trail, burst] });
-    em.setEmitterCells_([rocket]);
-    offset = 5.5;
   }
-  return { em, anims, offset };
+  return { em, emitters: [em], anims, offset };
 }
 
-// ---- Window & visibility management ----
+// ---- Window & cached visibility management ----
 let on = true, state = null, lockMgr = null, backlight = null;
+let canLocked = false, canScreenOn = false, prefsGen = 0;
 
+function cacheSingletons() {
+  if (!lockMgr) {
+    const c = C("SBLockScreenManager");
+    lockMgr = has(c, "sharedInstance") ? c.sharedInstance() : null;
+    canLocked = has(lockMgr, "isUILocked");
+  }
+  if (!backlight) {
+    const c = C("SBBacklightController");
+    backlight = has(c, "sharedInstanceForMainDisplayIfExists") ? c.sharedInstanceForMainDisplayIfExists() : null;
+    canScreenOn = has(backlight, "screenIsOn");
+  }
+}
 function findScene() {
-  const app = cls("UIApplication").sharedApplication();
+  const app = C("UIApplication").sharedApplication();
   if (has(app, "windowSceneManager")) {
     const s = ask(app.windowSceneManager(), "embeddedDisplayWindowScene");
     if (s) return s;
   }
   const scenes = app.connectedScenes(); let best = null, score = -1;
   for (let i = 0; i < scenes.length; i++) {
-    const s = scenes[i]; if (!s.isKindOfClass_(cls("UIWindowScene"))) continue;
+    const s = scenes[i]; if (!s.isKindOfClass_(C("UIWindowScene"))) continue;
     const sc = (Number(s.activationState()) === 0 ? 1 : 0) + (String(s.session().role()) === "UIWindowSceneSessionRoleApplication" ? 2 : 0);
     if (sc > score) { score = sc; best = s; }
   }
   return best;
 }
-function targetLevel(where, scene) {
-  if (where !== "Home") return FRONT_LEVEL;
-  const ctx = scene ? ask(ask(scene, "delegate"), "_sbWindowSceneContext") : null;
-  const wp = ctx && ask(ctx, "wallpaperController");
-  const wpLvl = wp && has(wp, "windowLevel") ? Number(wp.windowLevel()) : null;
+function homeLevel(s) {
+  if (s.homeLvl !== undefined) return s.homeLvl;
+  const wp = s.wp, wpLvl = wp && has(wp, "windowLevel") ? Number(wp.windowLevel()) : null;
   let hsLvl = null;
-  const wins = cls("UIApplication").sharedApplication().windows();
+  const wins = C("UIApplication").sharedApplication().windows();
   for (let i = 0; i < wins.length; i++) {
     if (String(wins[i].class()) === "SBHomeScreenWindow") { hsLvl = Number(wins[i].windowLevel()); break; }
   }
-  if (wpLvl != null && hsLvl != null && hsLvl > wpLvl) return (wpLvl + hsLvl) / 2;
-  if (hsLvl != null) return hsLvl - 1;
+  if (wpLvl != null && hsLvl != null && hsLvl > wpLvl) return (s.homeLvl = (wpLvl + hsLvl) / 2);
+  if (hsLvl != null) return (s.homeLvl = hsLvl - 1);
   warnOnce("home-level", "cannot find wallpaper/home window levels; using front");
-  return FRONT_LEVEL;
+  return (s.homeLvl = FRONT_LEVEL);
 }
-function isLocked() {
-  if (!lockMgr) { const c = cls("SBLockScreenManager"); lockMgr = has(c, "sharedInstance") ? c.sharedInstance() : null; }
-  return has(lockMgr, "isUILocked") && !!lockMgr.isUILocked();
-}
-function isScreenOn() {
-  if (!backlight) { const c = cls("SBBacklightController"); backlight = has(c, "sharedInstanceForMainDisplayIfExists") ? c.sharedInstanceForMainDisplayIfExists() : null; }
-  return !has(backlight, "screenIsOn") || !!backlight.screenIsOn();
-}
-function isInApp() {
-  const app = cls("UIApplication").sharedApplication();
-  if (has(app, "_accessibilityFrontMostApplication") && app._accessibilityFrontMostApplication()) return true;
-  if (state && state.scene) {
-    const swc = ask(ask(ask(state.scene, "delegate"), "_sbWindowSceneContext"), "switcherController");
-    if (swc && has(swc, "unlockedEnvironmentMode") && Number(swc.unlockedEnvironmentMode()) === 3) return true;
-  }
-  return false;
-}
+const isLocked = () => { cacheSingletons(); return canLocked && !!lockMgr.isUILocked(); };
+const isScreenOn = () => { cacheSingletons(); return !canScreenOn || !!backlight.screenIsOn(); };
+const isInApp = () => !!(state && state.canMode && Number(state.swc.unlockedEnvironmentMode()) === 3);
 function shouldShow(c) {
   if (!on || !isScreenOn()) return false;
-  if (!c.lock && isLocked()) return false;
-  if (c.where === "Home") return true; // apps cover the home window naturally
-  return c.apps || isLocked() || !isInApp();
+  const locked = (!c.lock || (!c.apps && c.where !== "Home")) ? isLocked() : false;
+  if (!c.lock && locked) return false;
+  if (c.where === "Home") return true;
+  return c.apps || locked || !isInApp();
 }
 function ensureWindow() {
   if (state) return state;
   const scene = findScene();
   if (!scene) { warnOnce("no-scene", "no window scene"); return null; }
-  const b = scene.screen().bounds(), W = Number(b[2]), H = Number(b[3]), Pass = cls("SBFTouchPassThroughWindow");
+  const b = scene.screen().bounds(), W = Number(b[2]), H = Number(b[3]), Pass = C("SBFTouchPassThroughWindow");
   const win = Pass && classHas("SBFTouchPassThroughWindow", "initWithWindowScene:role:debugName:")
     ? Pass.alloc().initWithWindowScene_role_debugName_(scene, null, "Flurry")
-    : cls("UIWindow").alloc().initWithWindowScene_(scene);
+    : C("UIWindow").alloc().initWithWindowScene_(scene);
   win.setFrame_([0, 0, W, H]); win.setWindowLevel_(FRONT_LEVEL);
-  win.setBackgroundColor_(cls("UIColor").clearColor()); win.setUserInteractionEnabled_(false);
+  win.setBackgroundColor_(C("UIColor").clearColor()); win.setUserInteractionEnabled_(false);
   win.setClipsToBounds_(true); win.layer().setAllowsHitTesting_(false);
-  const vc = cls("UIViewController").alloc().init();
-  vc.view().setBackgroundColor_(cls("UIColor").clearColor()); vc.view().setUserInteractionEnabled_(false);
+  const vc = C("UIViewController").alloc().init();
+  vc.view().setBackgroundColor_(C("UIColor").clearColor()); vc.view().setUserInteractionEnabled_(false);
   win.setRootViewController_(vc); whenGone(win, "setHidden:", 1);
-  return (state = { win, vc, scene, W, H, em: null, anims: [], key: "" });
+  const ctx = ask(ask(scene, "delegate"), "_sbWindowSceneContext");
+  const swc = ctx ? ask(ctx, "switcherController") : null;
+  const wp = ctx ? ask(ctx, "wallpaperController") : null;
+  return (state = { win, vc, layer: vc.view().layer(), scene, swc, wp, canMode: has(swc, "unlockedEnvironmentMode"), W, H, em: null, emitters: [], anims: [], key: "", opacity: -1, level: FRONT_LEVEL });
 }
 function clearEmitter() {
   if (!state || !state.em) return;
   try {
-    state.em.setBirthRate_(0);
+    for (let i = 0; i < state.emitters.length; i++) state.emitters[i].setBirthRate_(0);
     for (let i = 0; i < state.anims.length; i++) state.em.removeAnimationForKey_(state.anims[i][0]);
     state.em.removeFromSuperlayer();
   } catch (_) {}
-  state.em = null; state.anims = []; state.key = "";
+  state.em = null; state.emitters = []; state.anims = []; state.key = ""; state.opacity = -1;
 }
 function destroyAll() {
   if (!state) return;
@@ -280,22 +322,37 @@ function applyAll() {
   try {
     if (!on) { destroyAll(); return; }
     const c = cfg();
-    if (!shouldShow(c)) { if (state) { clearEmitter(); state.win.setHidden_(true); } return; }
+    if (!shouldShow(c)) { if (state && state.em) { clearEmitter(); state.win.setHidden_(true); } return; }
     const s = ensureWindow(); if (!s) return;
-    const key = [c.style, c.where, c.amount, c.size, c.speed, c.wind, c.opacity, c.color ? c.color.join(",") : ""].join("|");
-    if (s.em && s.key === key) { s.win.setHidden_(false); return; }
+    const key = layoutKey(c);
+    if (s.em && s.key === key) {
+      if (s.opacity !== c.opacity) { s.em.setOpacity_(c.opacity); s.opacity = c.opacity; }
+      return;
+    }
+    const lvl = c.where === "Home" ? homeLevel(s) : FRONT_LEVEL;
     noImplicit(() => {
       clearEmitter();
-      s.win.setWindowLevel_(targetLevel(c.where, s.scene));
+      if (s.level !== lvl) { s.win.setWindowLevel_(lvl); s.level = lvl; }
       s.win.setHidden_(false);
-      const { em, anims, offset } = buildStyle(c, s.W, s.H);
-      s.em = em; s.anims = anims; s.key = key;
-      s.vc.view().layer().addSublayer_(em);
-      // Pre-fill screen immediately by shifting emitter clock into the past.
-      if (offset > 0) em.setTimeOffset_(offset);
+      const { em, emitters, anims, offset } = buildStyle(c, s.W, s.H);
+      s.em = em; s.emitters = emitters; s.anims = anims; s.key = key; s.opacity = c.opacity;
+      s.layer.addSublayer_(em);
+      if (offset > 0) for (let i = 0; i < emitters.length; i++) emitters[i].setTimeOffset_(offset + (emitters.length > 1 ? i * 0.75 : 0));
       for (let i = 0; i < anims.length; i++) em.addAnimation_forKey_(anims[i][1], anims[i][0]);
     });
   } catch (e) { warnOnce("apply", String(e)); }
+}
+function handlePrefs() {
+  if (!on) return;
+  try {
+    const c = cfg();
+    if (state && state.em && state.key === layoutKey(c) && shouldShow(c)) {
+      if (state.opacity !== c.opacity) { state.em.setOpacity_(c.opacity); state.opacity = c.opacity; }
+      return;
+    }
+  } catch (_) {}
+  const g = ++prefsGen;
+  after(0.2, () => { if (g === prefsGen) applyAll(); });
 }
 let refreshQueued = false;
 const queueRefresh = () => { if (!refreshQueued) { refreshQueued = true; after(0.08, () => { refreshQueued = false; applyAll(); }); } };
@@ -311,8 +368,8 @@ if (typeof cls === "function") {
     hook("SpringBoard", "frontDisplayDidChange:", (self, orig, disp) => { orig(disp); if (on) queueRefresh(); });
   if (classHas("SBBacklightController", "_notifyObserversDidTransitionToBacklightState:source:"))
     hook("SBBacklightController", "_notifyObserversDidTransitionToBacklightState:source:", (self, orig, st, src) => { orig(st, src); if (on) queueRefresh(); });
-  onPrefs(applyAll);
-  onSwitch(v => { on = !!v; if (!on) destroyAll(); else applyAll(); });
+  onPrefs(handlePrefs);
+  onSwitch(v => { on = !!v; prefsGen++; if (!on) destroyAll(); else applyAll(); });
   applyAll();
   log("Flurry ready v" + VERSION);
 }
