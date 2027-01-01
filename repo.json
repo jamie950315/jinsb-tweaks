@@ -25,12 +25,12 @@
   {
    "id": "dev.0ruka.chroma",
    "name": "Chroma",
-   "version": "0.1.2",
+   "version": "0.1.3",
    "author": "Jamie",
    "description": "讓螢幕邊緣與底部主畫面指示條流動彩色漸層，支援自訂配色、寬度、內縮、柔光與獨立速度。",
    "section": "Appearance",
-   "file": "packages/dev.0ruka.chroma-0.1.2.json",
-   "sha256": "7b7db6204a8c1da702b39097d9454d00d99949534e6b8d53312d0f7860889778"
+   "file": "packages/dev.0ruka.chroma-0.1.3.json",
+   "sha256": "298888b6eb7e5f1d7d6da2291b1b18283a526c1bee3ff4fdf1527accf57162af"
   },
   {
    "id": "dev.0ruka.edgy",
@@ -55,12 +55,12 @@
   {
    "id": "dev.0ruka.goose",
    "name": "Goose",
-   "version": "0.1.0",
+   "version": "0.1.1",
    "author": "Jamie",
    "description": "讓幾隻愛鬧事的大鵝在主畫面與 App 上閒晃，會歪頭張望、偶爾暴衝、大叫 HONK、留下泥巴腳印，還會叼小紙條出來。完全不擋觸控。",
    "section": "Fun",
-   "file": "packages/dev.0ruka.goose-0.1.0.json",
-   "sha256": "add763c21ab933c4cf6b0c2ddd068c8fcb43900e2e1ce37f7c606dfaaaa6a6fb"
+   "file": "packages/dev.0ruka.goose-0.1.1.json",
+   "sha256": "363c9f4b3b585a3687c9b940c1c36c26925c03f521a5b71a6fa809835caa3182"
   },
   {
    "id": "dev.0ruka.gravity",
