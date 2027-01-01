@@ -1,0 +1,26 @@
+{
+  "id": "dev.0ruka.chroma",
+  "name": "Chroma",
+  "version": "0.1.0",
+  "author": "Jamie",
+  "description": "讓螢幕邊緣與底部主畫面指示條流動彩色漸層，支援自訂配色、寬度、內縮、柔光與獨立速度。",
+  "section": "Appearance",
+  "prefs": [
+    { "kind": "note", "title": "螢幕邊緣" },
+    { "key": "edge", "title": "啟用彩色螢幕邊緣", "kind": "switch", "default": true },
+    { "key": "width", "title": "邊緣線寬（pt）", "kind": "slider", "min": 1, "max": 6, "step": 1, "default": 2 },
+    { "key": "opacity", "title": "邊緣亮度／透明度（%）", "kind": "slider", "min": 20, "max": 100, "step": 5, "default": 100 },
+    { "key": "inset", "title": "內縮距離（pt）", "kind": "slider", "min": 0, "max": 6, "step": 1, "default": 0 },
+    { "key": "glow", "title": "柔光半徑（pt，0 為關閉）", "kind": "slider", "min": 0, "max": 20, "step": 1, "default": 8 },
+    { "key": "glowstrength", "title": "柔光強度（%）", "kind": "slider", "min": 10, "max": 100, "step": 10, "default": 70 },
+    { "key": "speed", "title": "邊緣流動速度（0 為靜止）", "kind": "slider", "min": 0, "max": 10, "step": 1, "default": 4 },
+    { "key": "reverse", "title": "反向流動", "kind": "switch", "default": false },
+    { "kind": "note", "title": "配色" },
+    { "key": "style", "title": "配色風格", "kind": "choice", "default": "Rainbow", "options": ["Rainbow", "Sunset", "Ocean", "Neon", "Custom"] },
+    { "key": "colors", "title": "自訂色碼（以逗號分隔，如 #00E5FF,#FF4081）", "kind": "text", "default": "#00E5FF,#7C4DFF,#FF4081" },
+    { "key": "vivid", "title": "預設風格飽和度（%）", "kind": "slider", "min": 30, "max": 100, "step": 5, "default": 90 },
+    { "kind": "note", "title": "底部指示條" },
+    { "key": "bar", "title": "啟用彩色底部指示條", "kind": "switch", "default": true },
+    { "key": "barspeed", "title": "指示條流動速度（0 為靜止）", "kind": "slider", "min": 0, "max": 10, "step": 1, "default": 4 }
+  ]
+}
