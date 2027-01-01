@@ -1,0 +1,9 @@
+{
+  "id": "dev.0ruka.simselftest",
+  "name": "Sim Selftest",
+  "version": "1.0.0",
+  "prefs": [
+    { "key": "greeting", "title": "Greeting", "kind": "text", "default": "hello" },
+    { "key": "count", "title": "Count", "kind": "slider", "min": 0, "max": 10, "step": 1, "default": 3 }
+  ]
+}
