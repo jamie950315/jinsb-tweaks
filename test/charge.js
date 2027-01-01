@@ -196,7 +196,7 @@ function makeEnv(initPrefs, initAC, initLevel) {
     onAC = ac;
     if (lvl !== undefined) level = lvl;
     const orig = () => 1;
-    assert.equal(hooks["SBChargingController.playChargingChimeIfAppropriate"](ctrl, orig), 1);
+    assert.equal(hooks["SBChargingController.connectedDevicesDidChange:"](ctrl, orig), 1);
     flush(100);
   };
   const resetCalls = () => { calls = 0; };

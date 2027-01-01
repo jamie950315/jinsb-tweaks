@@ -2,7 +2,8 @@
 // Core Animation runs all motion on the render server; classes, paths, colours, fonts and animations are cached
 // so each play() stays well under 300 cross-process ObjC messages.
 const VERSION = "0.1.0", TAG = "Charge:";
-const CTRL_CLS = "SBChargingController", TRIG_SEL = "playChargingChimeIfAppropriate";
+// SpringBoard updates isOnAC in this method, on plugging in, unplugging and every battery change.
+const CTRL_CLS = "SBChargingController", TRIG_SEL = "connectedDevicesDidChange:";
 const WIN_LEVEL = 100000000, COOLDOWN = 4, FADE_IN = 0.26, FADE_OUT = 0.45, PI = Math.PI, BEZ_K = 4 / 3, BEZ_C = 4 / (3 * PI);
 const has = (o, s) => !!o && !!o.respondsToSelector_(s);
 const ask = (o, s) => has(o, s) ? o[s]() : null;
