@@ -23,6 +23,8 @@ const SPRITES = {
   petal: "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAQAAADZc7J/AAACE0lEQVR42u2Vv4vTYBjHi4IouDi5iB0cBHcXhxvuBlcnwdnB2clF3ITbBEVEDkH/CBUX5RA8PfG4H9oz6Y/8apomMU2apslVkK/f901THZpri7iIfHghLf1+nud9kr6poPJnVP4L/qpgdHT05AD59febCwuyavYqQyoFGQ4wWlpIkF5Mt1MMkVAwWB1SlH3Ijs8tSFYSLWF4gD4irgGEIr03pyC+HLdjhmJGQ/S4hEIIh1fmEERL/WYfOSEC+FwRhJBsDk7OEITnw40QBQE8uFT05EYE8Z0ZguBZwFhPIqp34VARSF0kcKILhwj8G9/wC59Rm3TlNnIpRaulAu+099qDwJe46MAiHX4jhEGOElRLBN1rXVZzJzhoQ4fBHtyJ1Beq6yUC566DArF3m+EmNGocKfQKHpYI7DWx484Ym823UKfC5CehzKHquXtkqsB61MbvGGhAocKYaMf9rTunpgrMWyYElsRkfQU1qJyDRZ09hqIXnRNTBfolIzFQoLN+DZ/xlVMopOPeHpQ+B9qaxp/rElF/D7vY5xTEvTALflhXSwXNaktvIUfU3yY1XhVS2dvTQx/lxnKDFZsMqWx/i3zhGIVQy1nXzs34N9ZX6oyobH0HH/GJGhW5lLxsnZ3jPFDOKIHCylt4T8WevJV1Shq3FzjS9h/vMvwOm3KMCtT76rGFT+UN5S172HlTW/7H30w/AbGHIaPemekIAAAAAElFTkSuQmCC",
   glow: "iVBORw0KGgoAAAANSUhEUgAAACgAAAAoCAQAAAAm93DmAAACfElEQVR42r2Wu04qURSGPRdAQMALSBiNaCIxDhWJscCChMrEkFDRUphYWNjaWFNRnRfwEWh9CB/AF+AJfID/fHuGgZlhJCdmz5lVsGetf32stWbPZUtbdm1z+McX9i2gn/ozwTZCv4b5yb+w3yEz5yvsPwGDynxUBsuGzJwH2MRKk2sLYFnltK28CgvLc5bzsGHoBmCAMzCDKqiokspYBTO/JTwFD+tD15DJuKwH2wGwq31VVdMhVmO1j6dMxECzSch1XMbDFUnbA1CXo2OdqImdsHLwVImUUWx7zceQYWBQXR5xRQekHulU57qQqzbmsjrHc0TkAEUR5arKGND8R9CswVXVoKYWmI6u1dUN1mXVwdMi0kBRWVRpkMsao/VlljhHZ7okvau+bjXQEBuw6uPpEDlDESAz4Rqj7eYYdpl2GiS4ulJPdxpprAc9Yg+sRnh6RFwUDZRlMnLhtuP17TDwOi1dktSnqrGe9KKJptiE1ROeIZErFE2Ue2REalxdXzM/U1+Vobdoq0fivZ4BvWqmN2zGaornnkgPRQtl1avRzHFxrcP15ZjILv96yuC7tDYm+Q+Yd831ic1ZzfA8E7lD0UZZJ6PobfNFjdGGS2xch63RoakR7U0BfCh8fOCZEhmh6KB0yCiFmw6A/v4zDR+z2665nmMm9kpN8eMd7wvRW1QXqE3T+WXTEaCZYI37waWdAdd0QjXzNeAc74ToAJWLuhaZYgxY4Y5tMpsbxv5Ia29MLn584p0SHaJqoz4k6/8BLbds9aJY3zaWN7blW8/6wyGFx5f1B2wKrwDrL6kUXqPWX/QpfIqk8LGUwudcCh+cqXwSp/LR/k37C75QEWJLIAClAAAAAElFTkSuQmCC",
   spark: "iVBORw0KGgoAAAANSUhEUgAAABQAAAAUCAQAAAAngNWGAAAAxUlEQVR42pWTsQ2DMBREwQgJZCEqCloqd5mBLTwBqzBElmAL1mCTy0NAIG5i+5rP/YfPGDtTFig/FfghYlScMr/4EytUqpJVgyxViZOH4I5VatVrkEMDVYvzRW+sVgcwymtCnsrh1Bd6z9bpRXvWohUtVB6nu2Y9wJIYR+OtTdfYePK4Ld0TNLzVEzU/sAOdcXu6Zgf3YMviPXHhWHAHuoQfYEPExMrCseI6uulgVHT0xyRsT/SGR//ChEORcMwSDu6fq/ABCD3uvAhCyAsAAAAASUVORK5CYII=",
+  fwspark: "iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAQAAABKfvVzAAABJElEQVR42p2UMY6DMBBFERiRhK0sRWksqkgcIMU2NPQcwuWWaWk5ROrcgj4XyDW4xc9DLFI2CdLimWaY/7/5Y2wiRW+ZyPxm8o7+fYwhZdoq1xeZU2V04iWB0Qaa1UFOBemoLJ0NyAdBqh2wU6mTKtVkRVXSsSDpqyDFwF5HfauR11kteaZq6BxB8lkym9nRLFnVq9NVvW5kT9XRqUH2MMwsiHFpWafWjy4QB80x8HShW4NaWPEkMAzmeLUHvOs17nQ9qINlJkGGusRtx3qf4gbSwLAwo/Ezbdm+E6tcn8w8xwDiYRxgJqOhnNdV7EmvpehBK1i5zDRBwVjtgqHJVAujGKcIEqy0tHro1dsa8OFWH43Vhy/geAdcoIArGvAT+Ndv5gG+MP1T5LCpRgAAAABJRU5ErkJggg==",
+  rkdot: "iVBORw0KGgoAAAANSUhEUgAAAA4AAAAOCAQAAAC1QeVaAAAAiElEQVR42oWQsQ2AIBBFCR3JFbYOQOkK9g7AAk7gJozAKAzgUN9nAomNwG/+vR+O45xck1eQoYBrrEemVVEbijj7hgtoV9KJEi5CWmgUhy5lFZRxB8Te0NNmBxRV3ajiLsgq7xgg0ioD+6lUCRrephsvFe70c1OdUJuEw7bDgYZfmSxhsr6fxT9f1/2Nrtn5TgAAAABJRU5ErkJggg==",
 };
 
 const clamp = (v, lo, hi, fb) => { const n = Number(v); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : fb; };
@@ -110,32 +112,36 @@ function noImplicit(fn) {
 
 function makeRocket(name, rgb, rate, rLife, vel, A, S, sV, wd) {
   // Depth-2 cells only: depth-3 emitterCells trigger a white-square sprite bug on iOS 27.
-  // White rocket keeps child trail gold and burst sparks fully saturated (no parent tint loss).
+  // rocket.scale stays 1.0 (using 7pt rkdot) so child scales are true 1:1 logical sizes.
   const bTime = rLife - 0.05;
-  const trail = cell("tr", "spark", { birthRate: 52, lifetime: 0.44, lifetimeRange: 0.1,
-    velocity: 22, velocityRange: 10, lon: HALF_PI, range: 0.22, scale: 0.40 * S, scaleSpeed: -0.78 * S,
-    color: [1.0, 0.80, 0.22], alpha: 0.94, alphaSpeed: -2.1 });
-  const flash = cell("fl", "glow", { birthRate: 25, beginTime: bTime, duration: 0.04, lifetime: 0.38,
-    velocity: 0, scale: 3.0 * S, scaleSpeed: 3.2 * S, color: mixW(rgb, 0.48), alpha: 0.96, alphaSpeed: -2.4 });
-  const sparks = cell("sp", "spark", { birthRate: 2400, beginTime: bTime, duration: 0.04, lifetime: 1.85, lifetimeRange: 0.25,
-    velocity: 162 * sV, velocityRange: 18 * sV, xAcc: wd * 26, yAcc: 122, lon: 0, range: TWO_PI,
-    scale: 0.62 * S, scaleRange: 0.10 * S, scaleSpeed: -0.09 * S, color: rgb, alpha: 1.0, alphaSpeed: -0.46 });
-  const tails = cell("tl", "spark", { birthRate: 1200, beginTime: bTime + 0.03, duration: 0.04, lifetime: 1.45, lifetimeRange: 0.22,
-    velocity: 124 * sV, velocityRange: 24 * sV, xAcc: wd * 26, yAcc: 122, lon: 0, range: TWO_PI,
-    scale: 0.40 * S, scaleRange: 0.07 * S, scaleSpeed: -0.12 * S, color: mixW(rgb, 0.22), alpha: 0.85, alphaSpeed: -0.48 });
-  return cell(name, "spark", { birthRate: rate * A, lifetime: rLife, lifetimeRange: 0.14 / sV,
-    velocity: vel * sV, velocityRange: 60 * sV, xAcc: wd * 14, yAcc: 165 * sV, lon: -HALF_PI, range: 0.16,
-    scale: 0.56 * S, color: [1, 1, 1], alpha: 1.0, cells: [trail, flash, sparks, tails] });
+  const trail = cell("tr", "fwspark", { birthRate: 460, lifetime: 0.36, lifetimeRange: 0.08,
+    velocity: 0, lon: HALF_PI, range: 0.1, scale: 0.46 * S, scaleSpeed: -0.78 * S,
+    color: [1.0, 0.84, 0.26], alpha: 0.94, alphaSpeed: -2.6 });
+  const flash = cell("fl", "glow", { birthRate: 25, beginTime: bTime, duration: 0.04, lifetime: 0.25,
+    velocity: 0, scale: 4.4 * S, scaleSpeed: 2.0 * S, color: mixW(rgb, 0.72), alpha: 0.96, alphaSpeed: -3.8 });
+  const mkRing = (n, br, life, v, vr, sc, ss, col, a, as) => cell(n, "fwspark", {
+    birthRate: br, beginTime: bTime, duration: 0.04, lifetime: life, lifetimeRange: life * 0.14,
+    velocity: v * sV, velocityRange: vr * sV, xAcc: wd * 22, yAcc: 145, lon: 0, range: TWO_PI,
+    scale: sc * S, scaleSpeed: ss * S, color: col, alpha: a, alphaSpeed: as });
+  // 4-ring shell + hot-white outer core emulates dense radial streaks of 6-8pt sparks.
+  const c0 = mkRing("c0", 2000, 1.15, 200, 14, 0.30, -0.07, mixW(rgb, 0.85), 0.96, -0.82);
+  const s1 = mkRing("s1", 2100, 1.45, 200, 16, 0.58, -0.12, rgb,             1.0,  -0.68);
+  const s2 = mkRing("s2", 1800, 1.15, 170, 16, 0.48, -0.13, mixW(rgb, 0.16), 0.84, -0.72);
+  const s3 = mkRing("s3", 1500, 0.90, 140, 16, 0.37, -0.13, mixW(rgb, 0.32), 0.66, -0.72);
+  const s4 = mkRing("s4", 1200, 0.70, 110, 14, 0.27, -0.12, mixW(rgb, 0.48), 0.48, -0.68);
+  return cell(name, "rkdot", { birthRate: rate * A, lifetime: rLife, lifetimeRange: 0.12 / sV,
+    velocity: vel * sV, velocityRange: 42 * sV, xAcc: wd * 12, yAcc: 320 * sV, lon: -HALF_PI, range: 0.14,
+    scale: 1.0, color: [1, 1, 1], alpha: 1.0, cells: [trail, flash, c0, s1, s2, s3, s4] });
 }
 
 function makeFireworkLayer(name, rgb, rate, rLife, vel, seed, W, H, A, S, sV, wd) {
   const em = C("CAEmitterLayer").layer();
   em.setFrame_([0, 0, W, H]); em.setOpacity_(1);
-  em.setEmitterPosition_([W / 2, H * 0.94]); em.setEmitterSize_([W * 0.62, 1]);
+  em.setEmitterPosition_([W / 2, H * 0.94]); em.setEmitterSize_([W * 0.42, 1]);
   em.setEmitterShape_("rectangle"); em.setEmitterMode_("surface"); em.setRenderMode_("unordered");
   em.setSeed_(seed);
-  em.setShadowColor_(colorPtr([0.02, 0.02, 0.06], 1)); em.setShadowOpacity_(0.48);
-  em.setShadowRadius_(2.8); em.setShadowOffset_([0, 0]);
+  em.setShadowColor_(colorPtr([0.02, 0.02, 0.06], 1)); em.setShadowOpacity_(0.42);
+  em.setShadowRadius_(2.6); em.setShadowOffset_([0, 0]);
   em.setEmitterCells_([makeRocket(name, rgb, rate, rLife, vel, A, S, sV, wd)]);
   return em;
 }
@@ -149,14 +155,14 @@ function buildStyle(c, W, H) {
     host.setFrame_([0, 0, W, H]); host.setOpacity_(c.opacity);
     const sV = Math.sqrt(V);
     const specs = custom
-      ? [[custom, 1.20, 1.44 / sV, 490, 101]]
-      : FW_COLORS.map((rgb, i) => [rgb, 0.26 + (i % 3) * 0.02, (1.30 + i * 0.08) / sV, 470 + (i % 3) * 28, 137 + i * 7919]);
+      ? [[custom, 1.0, 1.44 / sV, 560, 101]]
+      : FW_COLORS.map((rgb, i) => [rgb, 0.20, (1.36 + i * 0.08) / sV, 548 + (i % 3) * 24, 137 + i * 7919]);
     const emitters = specs.map(([rgb, rate, rLife, vel, seed], i) => {
       const e = makeFireworkLayer("r" + i, rgb, rate, rLife, vel, seed, W, H, A, S, sV, wd);
       host.addSublayer_(e);
       return e;
     });
-    return { em: host, emitters, anims: [], offset: 4.0 };
+    return { em: host, emitters, anims: [], offset: 4.2 };
   }
   const em = C("CAEmitterLayer").layer();
   em.setFrame_([0, 0, W, H]); em.setOpacity_(c.opacity);
