@@ -3,7 +3,7 @@
 //
 // A hook makes SpringBoard wait for this script, and the dock lays itself out while folders and apps open, so hooks there
 // disturb those animations. The only one in here runs once, when a finger is lifted. always() costs nothing.
-const VERSION = "0.1.3";
+const VERSION = "0.1.4";
 const DOCK = "SBFloatingDockController", LIBRARY_KEY = "SBAppLibraryInDockEnabled";
 const has = (obj, sel) => !!obj && !!obj.respondsToSelector_(sel);
 const ask = (obj, sel) => has(obj, sel) ? obj[sel]() : null;
@@ -19,7 +19,7 @@ const easy = always("SBHomeGestureDockSwitcherModifier", "_hasTraveledSufficient
 // iOS can still say no: the finger drifted sideways, or was moving down a little as it left the glass. Neither should cost
 // the dock here. What counts is where the finger was: above the chosen share of the dock's height, the dock stays.
 const GLIDE = 0.15;       // iOS lets the finger go on for this many seconds; here only upwards
-const HOME = 4, SWITCHER = 3;
+const HOME = 4, SWITCHER = 3, PRESENT = "SBPresentDockSwitcherEventResponse";
 hook("SBHomeGestureDockSwitcherModifier", "_updateForGestureDidEndWithEvent:", (self, orig, event) => {
   const answer = orig(event);
   if (!on) return answer;
@@ -30,16 +30,41 @@ hook("SBHomeGestureDockSwitcherModifier", "_updateForGestureDidEndWithEvent:", (
     const bottom = self.switcherViewBounds()[3], height = self.floatingDockHeight(), line = bottom - height * share;
     const ours = !answer && !!pref("easy") && share > 0 && share <= 0.25 && going === 0 && !canceled
       && at[1] + Math.min(velocity[1], 0) * GLIDE < line;
-    const result = ours ? cls("SBPresentDockSwitcherEventResponse").alloc().init() : answer;
+    const result = ours ? cls(PRESENT).alloc().init() : answer;
+    if (result && going === 0 && !canceled && pref("easy") && String(result.class()) === PRESENT) keep();
     report({ event, going, canceled, at, velocity, bottom, height, line, by: ours ? "Pad Dock" : answer ? "iOS" : "nobody", result });
     return result;
   } catch (e) { log("Pad Dock:", String(e)); return answer; }
 });
 
+// That answer makes iOS call presentFloatingDockIfDismissed, which does nothing while any of the dock is on screen, and after
+// a swipe some of it is. Then only the gesture holds the dock up, and it drops when the gesture is cleaned up. So once the
+// event is over, ask for the full dock directly, the way iOS does when the dock is away. Asking twice changes nothing.
+const SETTLE = 0.05, MODIFY = "floatingDockRootViewController:modifyProgress:interactive:completion:";
+let keeping = false;
+function keep() {
+  if (keeping || !ui || !has(ui.dock, MODIFY)) return;
+  keeping = true;                                               // two switcher modifiers report the same release
+  after(SETTLE, () => {
+    keeping = false;
+    try {
+      if (!on || (has(ui.dock, "_canPresentFloatingDock") && !ui.dock._canPresentFloatingDock())) return;
+      const before = presented();
+      ui.dock.floatingDockRootViewController_modifyProgress_interactive_completion_(null, 1, false, null);
+      log("Pad Dock: keep, before", before, "now", presented());
+    } catch (e) { log("Pad Dock: keep", String(e)); }
+  });
+}
+
 // Every release gets a numbered line, and a second one that says whether the dock was still there afterwards. A dock that
 // goes away without a new line was not decided by the hook above. Heights are points above the bottom of the screen.
 let releases = 0;
-const presented = () => ui && has(ui.dock, "isFloatingDockPresented") ? !!ui.dock.isFloatingDockPresented() : "unknown";
+// The level says who holds the dock: 9 is the gesture, 12 is the dock's own state.
+const presented = () => {
+  if (!ui || !has(ui.dock, "isFloatingDockPresented")) return "unknown";
+  const holder = ask(ui.dock, "activeAssertion");
+  return !!ui.dock.isFloatingDockPresented() + "/" + (has(holder, "level") ? Number(holder.level()) : "none");
+};
 function report({ event, going, canceled, at, velocity, bottom, height, line, by, result }) {
   try {
     const n = "#" + ++releases, moved = ask(event, "translationInContainerView"), r = Math.round;
