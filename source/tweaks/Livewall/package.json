@@ -1,0 +1,19 @@
+{
+  "id": "dev.0ruka.livewall",
+  "name": "Livewall",
+  "version": "0.1.0",
+  "author": "Jamie",
+  "description": "在主畫面圖示後方顯示流暢的動態桌布，完全由 Core Animation 繪製，支援極光、星空、駭客任務與熔岩燈四種風格。",
+  "section": "Home Screen",
+  "prefs": [
+    { "kind": "note", "title": "外觀與動態" },
+    { "key": "style", "title": "桌布風格", "kind": "choice", "default": "Aurora", "options": ["Aurora", "Stars", "Matrix", "Lava"] },
+    { "key": "speed", "title": "動畫速度（%）", "kind": "slider", "min": 20, "max": 200, "step": 10, "default": 100 },
+    { "key": "brightness", "title": "亮度（%）", "kind": "slider", "min": 20, "max": 100, "step": 5, "default": 85 },
+    { "key": "blend", "title": "保留原本桌布的比例（%）", "kind": "slider", "min": 0, "max": 80, "step": 5, "default": 0 },
+    { "key": "amount", "title": "元素數量（%）", "kind": "slider", "min": 50, "max": 150, "step": 10, "default": 100 },
+    { "kind": "note", "title": "配色" },
+    { "key": "palette", "title": "配色風格", "kind": "choice", "default": "Classic", "options": ["Classic", "Sunset", "Ocean", "Neon", "Mono"] },
+    { "key": "color", "title": "自訂主色（留空使用配色風格）", "kind": "text", "default": "" }
+  ]
+}
