@@ -2,7 +2,7 @@
 const fs = require("fs"), path = require("path"), assert = require("assert");
 const src = fs.readFileSync(path.join(__dirname, "../source/tweaks/Goose/tweak.js"), "utf8");
 const api = new Function("cls", "pref", "log", "onPrefs", "onSwitch", "after", "every", "whenGone", "device",
-  src + "\nreturn { quadAt, quadAngle, makeCurve, curveLen, clampBox, angleDiff, poseForHeading, pickTarget, pickNoteDrop, exitPoint, pickAction };")(
+  src + "\nreturn { quadAt, quadAngle, makeCurve, curveLen, clampBox, angleDiff, poseForHeading, pickTarget, pickNoteDrop, exitPoint, pickAction, frameRateRange, restDurationForState, computeMode, isDisplayActiveState };")(
   () => null, () => undefined, () => {}, () => {}, () => {}, () => {}, () => () => {}, () => {}, { width: 393, height: 852, scale: 3 }
 );
 
@@ -73,4 +73,46 @@ assert.ok(api.exitPoint([40, 300], 393, 852, 1)[0] < 0);
 assert.strictEqual(api.pickAction({ honk: true, notes: true }, () => 0.05), "note");
 assert.strictEqual(api.pickAction({ honk: true, notes: true }, () => 0.15), "honk");
 
-console.log("Goose: pure 360-degree geometry and decision checks ok");
+// Power controls: frame rate range, shared rest duration, mode gating, display state
+assert.deepStrictEqual(api.frameRateRange(30), [15, 30, 30]);
+assert.deepStrictEqual(api.frameRateRange(15), [15, 15, 15]);
+assert.deepStrictEqual(api.frameRateRange(60), [15, 60, 60]);
+assert.deepStrictEqual(api.frameRateRange(5), [15, 15, 15]);
+assert.deepStrictEqual(api.frameRateRange(120), [15, 60, 60]);
+
+assert.strictEqual(api.restDurationForState(0, "少動", true), 0);
+assert.strictEqual(api.restDurationForState(20, "少動", false), 20);
+assert.strictEqual(api.restDurationForState(20, "少動", true), 80);
+assert.strictEqual(api.restDurationForState(20, "照常", true), 20);
+assert.strictEqual(api.restDurationForState(20, "不出現", true), 20);
+
+const basePrefs = { lock: false, inapp: "少動", lowpower: true };
+const baseEnv = { on: true, screenActive: true, locked: false, inAppNow: false, lowPower: false };
+assert.strictEqual(api.computeMode(basePrefs, baseEnv), "run");
+assert.strictEqual(api.computeMode(basePrefs, { ...baseEnv, on: false }), "off");
+assert.strictEqual(api.computeMode(basePrefs, { ...baseEnv, screenActive: false }), "hidden");
+assert.strictEqual(api.computeMode(basePrefs, { ...baseEnv, locked: true }), "hidden");
+assert.strictEqual(api.computeMode({ ...basePrefs, lock: true }, { ...baseEnv, locked: true }), "run");
+assert.strictEqual(api.computeMode({ ...basePrefs, inapp: "不出現" }, { ...baseEnv, inAppNow: true }), "hidden");
+assert.strictEqual(api.computeMode(basePrefs, { ...baseEnv, inAppNow: true }), "run");
+assert.strictEqual(api.computeMode(basePrefs, { ...baseEnv, lowPower: true }), "paused");
+assert.strictEqual(api.computeMode({ ...basePrefs, lowpower: false }, { ...baseEnv, lowPower: true }), "run");
+
+assert.strictEqual(api.isDisplayActiveState(true, false, 2), true);
+assert.strictEqual(api.isDisplayActiveState(false, false, 2), false);
+assert.strictEqual(api.isDisplayActiveState(true, true, 2), false);
+assert.strictEqual(api.isDisplayActiveState(true, false, 0), false);
+assert.strictEqual(api.isDisplayActiveState(true, false, 1), false);
+assert.strictEqual(api.isDisplayActiveState(true, false, 3), false);
+assert.strictEqual(api.isDisplayActiveState(true, false, null), true);
+
+// Static hygiene checks for power requirements
+assert.ok(!src.includes("removedOnCompletion_(false)"), "must not keep finished animations");
+assert.ok(!src.includes("every("), "must not use repeating every() timer");
+assert.ok(!src.includes("frontDisplayDidChange"), "must not hook frontDisplayDidChange:");
+assert.ok(!src.includes("setShadowColor_"), "must not set layer shadow without shadowPath");
+assert.ok(!src.includes("setShadowOpacity_"), "must not set layer shadowOpacity");
+assert.ok(!src.includes("setAnimationDuration_("), "must not use implicit CATransaction turn animation");
+assert.ok(src.includes("setPreferredFrameRateRange_"), "must cap animation frame rate");
+
+console.log("Goose: pure 360-degree geometry, decision, and power checks ok");
