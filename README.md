@@ -1,6 +1,6 @@
 # jinsb-tweaks
 
-jinsb 的 tweak 來源，目前有 Instagram Lite：擋 Instagram 廣告。需要 jinsb 2.0 以上。**只通過模擬測試，尚未在真機驗證。**
+jinsb 的 tweak 來源，目前有 Instagram Lite：擋 Instagram 廣告。需要 jinsb 2.0 以上。已在真機測過：iOS 27.2.1、Instagram 460.0.0。
 
 ## 安裝
 
