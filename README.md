@@ -27,7 +27,7 @@ jinsb 的 tweak 來源。在 jinsb → Sources → + 貼上：
 - **Pad Dock**：先移除其他 iPad Dock tweak 並 respring，再按 Inject。
 - **其他 tweak**：按 Inject 後就會動，設定都在 tweak 的設定頁，改了馬上生效。
 - **Gravity**：在主畫面用兩指點兩下開始，再點兩下就飛回原位。時間到或打開 App 也會結束。小工具留在原位。
-- **Goose、Chroma 的耗電**：螢幕變暗、關閉或低耗電模式時會停下來。Goose 動一陣子就全部休息，在 App 裡休息更久；Chroma 在 App 裡顏色停住。都能在設定改。「流暢度」越低越省電。
+- **Goose、Chroma 的耗電**：螢幕變暗、關閉或低耗電模式時會停下來。Goose 進 App 後動一下就淡出，回主畫面才再出現；Chroma 在 App 裡顏色停住。都能在設定改。「流暢度」越低越省電。
 - **Charge、Edgy**：切換設定裡的預覽開關，不用插充電器或等通知就能看效果。Edgy 只讀通知來自哪個 App，不讀內容。
 - **SkipButtons**：不要和其他改音量鍵的 tweak（例如 Triggr Lite 的音量鍵）同時用。通話、響鈴、鬧鐘、截圖、SOS 和相機快門時不介入。
 - **PerApp**：清單填主畫面上的 App 名稱或 Bundle ID，用逗號或頓號分隔。音量寫成 `YouTube=40, Spotify=70`。離開 App 後會恢復原本的設定。

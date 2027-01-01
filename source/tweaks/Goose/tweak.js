@@ -2,10 +2,10 @@
 // Power-friendly design: every animation (including explicit turn transitions) carries preferredFrameRateRange,
 // no repeating timers or kept finished animations, shared active/rest cycles idle at 0%, and hooks stop work
 // when the display is off/dimmed, locked (unless enabled), hidden in apps, or in Low Power Mode.
-const VERSION = "0.1.1", BOX = 42, MAX_MUD = 32, MAX_NOTES = 4, COLOR_MAX = 64;
+const VERSION = "0.1.2", BOX = 42, MAX_MUD = 32, MAX_NOTES = 4, COLOR_MAX = 64;
 const TOP_SAFE = 62, BOTTOM_SAFE = 26, EDGE_X = 18, NOTE_W = 92, NOTE_H = 44;
-const TURN_DUR = 0.22, REST_FADE_DUR = 0.35;
-const INAPP_NORMAL = "\u7167\u5e38", INAPP_LESS = "\u5c11\u52d5", INAPP_HIDE = "\u4e0d\u51fa\u73fe";
+const TURN_DUR = 0.22, REST_FADE_DUR = 0.35, STAND_DUR = 1.0, VANISH_DUR = 0.8, APPEAR_DUR = 0.4;
+const INAPP_NORMAL = "\u7167\u5e38", INAPP_FADE = "\u52d5\u4e00\u4e0b\u5c31\u6d88\u5931", INAPP_HIDE = "\u4e0d\u51fa\u73fe";
 const BODY_COLORS = [
   [1, 1, 1],             // #FFFFFF white
   [0.941, 0.400, 0.169], // #F0662B orange
@@ -26,8 +26,9 @@ const settings = () => ({
   speed: prefNum("speed", 50, 200, 100) / 100,
   fps: Math.round(prefNum("fps", 15, 60, 30) / 5) * 5,
   active: prefNum("active", 5, 120, 20),
-  rest: prefNum("rest", 0, 300, 20),
-  inapp: prefChoice("inapp", [INAPP_NORMAL, INAPP_LESS, INAPP_HIDE], INAPP_LESS),
+  rest: prefNum("rest", 0, 300, 0),
+  inapp: prefChoice("inapp", [INAPP_NORMAL, INAPP_FADE, INAPP_HIDE], INAPP_FADE),
+  appsecs: prefNum("appsecs", 3, 60, 8),
   lowpower: pref("lowpower") !== false,
   colors: pref("colors") !== false,
   honk: pref("honk") !== false,
@@ -45,13 +46,14 @@ function frameRateRange(fps) {
 function restDurationForState(restSec, inapp, inAppNow) {
   const r = Math.max(0, Number(restSec) || 0);
   if (r <= 0) return 0;
-  return inAppNow && inapp === INAPP_LESS ? r * 4 : r;
+  return inAppNow && inapp === INAPP_FADE ? 0 : r; // such a visit ends by vanishing instead
 }
 function computeMode(s, env) {
   if (!env.on) return "off";
   if (!env.screenActive) return "hidden";
   if (!s.lock && env.locked) return "hidden";
   if (s.inapp === INAPP_HIDE && env.inAppNow) return "hidden";
+  if (s.inapp === INAPP_FADE && env.vanished && !env.locked) return "hidden";
   if (s.lowpower && env.lowPower) return "paused";
   return "run";
 }
@@ -223,7 +225,8 @@ const displayActive = () => isDisplayActiveState(
 );
 const isLocked = () => !!lockMgr && canLocked && !!lockMgr.isUILocked();
 const isLowPower = () => !!procInfo && canLpm && !!procInfo.isLowPowerModeEnabled();
-const isInApp = () => !!switcherCtrl && canEnvMode && Number(switcherCtrl.unlockedEnvironmentMode()) === 3;
+// 1 = Home Screen, 2 = app switcher, 3 = app
+const envMode = () => (switcherCtrl && canEnvMode ? Number(switcherCtrl.unlockedEnvironmentMode()) : 1);
 
 function addTurnAnim(layer, keyPath, fromVal, toVal, fps) {
   const a = K.CABasicAnimation.animationWithKeyPath_(keyPath);
@@ -310,6 +313,8 @@ const setScaleIfChanged = (g, scale) => {
 
 let ui = null, winHidden = true, geese = [], muds = [], notes = [], honks = [];
 let on = true, legGen = 0, phaseTok = 0, fadeTok = 0, sw = 393, sh = 852;
+// One visit to apps: the geese move a little, stand, fade out, and stay away until the Home Screen is back.
+let vanished = false, visiting = false, visitTok = 0, faded = false;
 let phase = "stopped", lastActiveSec = 20, lastRestDur = 20, envQueued = false;
 const showWin = show => { if (ui && winHidden === show) { winHidden = !show; ui.win.setHidden_(!show); } };
 
@@ -495,7 +500,7 @@ function moveLeg(g, to, dur, fast, mudOn, scale, fps, note, noteEnd) {
 }
 
 function readEnv() {
-  return { on, screenActive: displayActive(), locked: isLocked(), inAppNow: isInApp(), lowPower: isLowPower() };
+  return { on, screenActive: displayActive(), locked: isLocked(), inAppNow: envMode() === 3, atHome: envMode() === 1, vanished, lowPower: isLowPower() };
 }
 
 function nextLeg(g, myGen) {
@@ -631,16 +636,54 @@ function clearAll() {
   geese = []; dropLayers(muds); dropLayers(notes); dropLayers(honks);
 }
 
+function fadeGeese(out, fps) {
+  if (faded === out) return;
+  faded = out;
+  const a = K.CABasicAnimation.animationWithKeyPath_("opacity");
+  a.setFromValue_(out ? 1 : 0); a.setToValue_(out ? 0 : 1); a.setDuration_(out ? VANISH_DUR : APPEAR_DUR);
+  capAnim(a, fps);
+  noAnim(() => ui.gooseLayer.setOpacity_(out ? 0 : 1));
+  ui.gooseLayer.addAnimation_forKey_(a, "vanish");
+}
+function endVisit() { visiting = false; visitTok++; }
+function startVisit(s) {
+  visiting = true; phaseTok++;
+  const tok = ++visitTok;
+  after(s.appsecs, () => {
+    if (tok !== visitTok || !on) return;
+    stopAllAnimations(s, true); phase = "leaving";
+    after(STAND_DUR, () => {
+      if (tok !== visitTok || !on) return;
+      fadeGeese(true, s.fps);
+      after(VANISH_DUR + 0.05, () => { if (tok === visitTok && on) { vanished = true; evaluate("vanished"); } });
+    });
+  });
+}
+
 function evaluate(reason) {
   try {
-    if (!on) { clearAll(); showWin(false); return; }
+    if (!on) { endVisit(); vanished = false; clearAll(); showWin(false); return; }
     if (!ensureOverlay()) return;
-    const s = settings(), env = readEnv(), mode = computeMode(s, env);
+    const s = settings();
+    // A changed setting shows the geese again, since settings are edited inside an app.
+    if (reason === "pref" && (visiting || vanished)) { endVisit(); vanished = false; }
+    if (vanished && envMode() === 1 && !isLocked()) vanished = false;
+    const env = readEnv(), mode = computeMode(s, env);
     if (mode === "hidden") {
+      endVisit();
       if (phase !== "stopped" || !winHidden) { stopAllAnimations(s, false); phase = "stopped"; showWin(false); }
       return;
     }
     syncGeese(s);
+    if (s.inapp === INAPP_FADE && env.inAppNow && !env.locked) {
+      if (!visiting) startVisit(s);
+      else if (phase === "leaving") return;
+    } else if (visiting && (env.atHome || env.locked || s.inapp !== INAPP_FADE)) {
+      endVisit();
+      const rest = restDurationForState(s.rest, s.inapp, env.inAppNow);
+      if (phase === "active" && rest > 0) scheduleActiveEnd(s.active);
+    } else if (phase === "leaving") return;
+    fadeGeese(false, s.fps);
     if (mode === "paused") {
       showWin(true);
       if (phase !== "paused") { stopAllAnimations(s, true); phase = "paused"; }
@@ -654,7 +697,7 @@ function evaluate(reason) {
     }
     if (phase === "resting") {
       if (restDur <= 0) return enterActive(s, env);
-      if (reason === "app" && !env.inAppNow && lastRestDur > s.rest) return enterActive(s, env);
+      if (reason === "app" && !env.inAppNow && lastRestDur > restDur) return enterActive(s, env);
       if ((reason === "pref" || reason === "app") && restDur !== lastRestDur) scheduleWake(restDur);
       return;
     }
