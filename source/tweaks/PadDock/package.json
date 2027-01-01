@@ -1,0 +1,14 @@
+{
+ "id": "dev.0ruka.paddock",
+ "name": "Pad Dock",
+ "version": "0.1.0",
+ "author": "Jamie",
+ "description": "在 iPhone 上使用 iPad 的浮動 Dock，主畫面和 App 內都能用。不掛版面 hook，提早放手也會留住 Dock。",
+ "section": "Dock",
+ "prefs": [
+  { "key": "easy", "title": "短滑就留住 Dock", "kind": "switch", "default": true },
+  { "key": "library", "title": "App 資源庫", "kind": "switch", "default": true },
+  { "key": "recents", "title": "最近使用的 App 數量", "kind": "slider", "min": 0, "max": 3, "step": 1, "default": 3 },
+  { "kind": "note", "title": "先移除其他 iPad Dock tweak 並 respring，再注入。兩個同時開會互相衝突。" }
+ ]
+}

@@ -9,7 +9,7 @@ for d in sorted((root / "source/tweaks").iterdir()):
     data = json.dumps(p, ensure_ascii=False, indent=1).encode("utf-8")
     name = f"packages/{p['id']}-{p['version']}.json"
     (root / name).write_bytes(data)
-    entries.append({**{k: p[k] for k in ("id", "name", "version", "author", "description", "section", "app")},
+    entries.append({**{k: p[k] for k in ("id", "name", "version", "author", "description", "section", "app") if k in p},
                     "file": name, "sha256": hashlib.sha256(data).hexdigest()})
 repo = {"name": "Jamie tweaks", "description": "App 擋廣告 tweak", "packages": entries}
 (root / "repo.json").write_text(json.dumps(repo, ensure_ascii=False, indent=1), "utf-8")

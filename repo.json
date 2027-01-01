@@ -12,6 +12,16 @@
    "app": "com.burbn.instagram",
    "file": "packages/dev.0ruka.instagramlite-0.1.0.json",
    "sha256": "5b5c9de7f3d8cf311e45c624e457f0f218702d2d1da5bb4766e12de49dc472be"
+  },
+  {
+   "id": "dev.0ruka.paddock",
+   "name": "Pad Dock",
+   "version": "0.1.0",
+   "author": "Jamie",
+   "description": "在 iPhone 上使用 iPad 的浮動 Dock，主畫面和 App 內都能用。不掛版面 hook，提早放手也會留住 Dock。",
+   "section": "Dock",
+   "file": "packages/dev.0ruka.paddock-0.1.0.json",
+   "sha256": "ee038de2fa886074a4c60d8348b2a6ccc404d603f28850fc78b388201409b4c1"
   }
  ]
 }
