@@ -1,9 +1,9 @@
-// Pure geometry and decision logic check for Goose/tweak.js.
+// Pure geometry, layout, and decision logic checks for Goose/tweak.js.
 const fs = require("fs"), path = require("path"), assert = require("assert");
 const src = fs.readFileSync(path.join(__dirname, "../source/tweaks/Goose/tweak.js"), "utf8");
-const api = new Function("cls", "pref", "log", "onPrefs", "onSwitch", "after", "whenGone", "device",
-  src + "\nreturn { quadAt, quadAngle, makeCurve, curveLen, clampBox, pickTarget, exitPoint, pickAction };")(
-  () => null, () => undefined, () => {}, () => {}, () => {}, () => {}, () => {}, { width: 393, height: 852, scale: 3 }
+const api = new Function("cls", "pref", "log", "onPrefs", "onSwitch", "after", "every", "whenGone", "device",
+  src + "\nreturn { quadAt, quadAngle, makeCurve, curveLen, clampBox, pickTarget, pickNoteDrop, exitPoint, pickAction };")(
+  () => null, () => undefined, () => {}, () => {}, () => {}, () => {}, () => () => {}, () => {}, { width: 393, height: 852, scale: 3 }
 );
 
 // Quadratic Bezier endpoints & midpoint
@@ -21,7 +21,7 @@ const [bx2, by2] = api.clampBox(380, 900, 64, 28, 393, 852, 62, 10);
 assert.strictEqual(bx2, 393 - 64 - 10);
 assert.strictEqual(by2, 852 - 28 - 10);
 
-// pickTarget stays inside screen, moves at least 75 pt, mostly below topSafe + goose height
+// pickTarget stays inside screen, moves >= 75 pt, mostly below topSafe + goose height, and respects avoid zone
 let highCount = 0;
 for (let i = 0; i < 200; i++) {
   const t = api.pickTarget([196, 400], 393, 852, 1);
@@ -31,6 +31,17 @@ for (let i = 0; i < 200; i++) {
   if (t[1] < 104) highCount++;
 }
 assert.ok(highCount < 35, `too many targets near top safe area: ${highCount}`);
+for (let i = 0; i < 50; i++) {
+  const away = api.pickTarget([200, 420], 393, 852, 1, Math.random, [200, 420], 120);
+  assert.ok(Math.hypot(away[0] - 200, away[1] - 420) >= 120, `too close to dropped note: ${away}`);
+}
+
+// pickNoteDrop stays fully inside screen margins across the whole range
+for (const r of [0, 0.25, 0.5, 0.75, 1]) {
+  const [nx, ny] = api.pickNoteDrop(393, 852, () => r);
+  assert.ok(nx >= 62 && nx <= 393 - 62, `note x out of bounds: ${nx}`);
+  assert.ok(ny >= 99 && ny <= 852 - 49, `note y out of bounds: ${ny}`);
+}
 
 // exitPoint picks the closer edge off-screen
 assert.ok(api.exitPoint([350, 300], 393, 852, 1)[0] > 393);

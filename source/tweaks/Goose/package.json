@@ -13,6 +13,7 @@
   { "key": "honk", "title": "會叫 HONK", "kind": "switch", "default": true },
   { "key": "mud", "title": "留下泥巴腳印", "kind": "switch", "default": true },
   { "key": "notes", "title": "叼小紙條出來", "kind": "switch", "default": true },
+  { "key": "lock", "title": "鎖定畫面也出現", "kind": "switch", "default": false },
   { "key": "text", "title": "紙條文字", "kind": "text", "default": "peace was never an option" }
  ]
 }
