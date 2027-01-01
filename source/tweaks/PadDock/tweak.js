@@ -3,7 +3,7 @@
 //
 // A hook makes SpringBoard wait for this script, and the dock lays itself out while folders and apps open, so hooks there
 // disturb those animations. The only one in here runs once, when a finger is lifted. always() costs nothing.
-const VERSION = "0.1.2";
+const VERSION = "0.1.3";
 const DOCK = "SBFloatingDockController", LIBRARY_KEY = "SBAppLibraryInDockEnabled";
 const has = (obj, sel) => !!obj && !!obj.respondsToSelector_(sel);
 const ask = (obj, sel) => has(obj, sel) ? obj[sel]() : null;
@@ -22,19 +22,41 @@ const GLIDE = 0.15;       // iOS lets the finger go on for this many seconds; he
 const HOME = 4, SWITCHER = 3;
 hook("SBHomeGestureDockSwitcherModifier", "_updateForGestureDidEndWithEvent:", (self, orig, event) => {
   const answer = orig(event);
+  if (!on) return answer;
   try {
-    const share = Number(pref("share")) / 100;
-    if (answer || !on || !pref("easy") || !(share > 0 && share <= 0.25)) return answer;
-    const target = self.valueForKey_("_delegate");
+    const share = Number(pref("share")) / 100, target = self.valueForKey_("_delegate");
     const going = target ? Number(target.currentFinalDestination()) : -1;
-    if (going === HOME || going === SWITCHER) return answer;
-    const canceled = !!event.isCanceled(), y = event.locationInContainerView()[1], speed = event.velocityInContainerView()[1];
-    const line = self.switcherViewBounds()[3] - self.floatingDockHeight() * share;
-    if (going === 0 && !canceled && y + Math.min(speed, 0) * GLIDE < line) return cls("SBPresentDockSwitcherEventResponse").alloc().init();
-    log("Pad Dock: let go, going", going, "canceled", canceled, "y", Math.round(y), "line", Math.round(line), "speed", Math.round(speed));
-    return answer;
+    const canceled = !!event.isCanceled(), at = event.locationInContainerView(), velocity = event.velocityInContainerView();
+    const bottom = self.switcherViewBounds()[3], height = self.floatingDockHeight(), line = bottom - height * share;
+    const ours = !answer && !!pref("easy") && share > 0 && share <= 0.25 && going === 0 && !canceled
+      && at[1] + Math.min(velocity[1], 0) * GLIDE < line;
+    const result = ours ? cls("SBPresentDockSwitcherEventResponse").alloc().init() : answer;
+    report({ event, going, canceled, at, velocity, bottom, height, line, by: ours ? "Pad Dock" : answer ? "iOS" : "nobody", result });
+    return result;
   } catch (e) { log("Pad Dock:", String(e)); return answer; }
 });
+
+// Every release gets a numbered line, and a second one that says whether the dock was still there afterwards. A dock that
+// goes away without a new line was not decided by the hook above. Heights are points above the bottom of the screen.
+let releases = 0;
+const presented = () => ui && has(ui.dock, "isFloatingDockPresented") ? !!ui.dock.isFloatingDockPresented() : "unknown";
+function report({ event, going, canceled, at, velocity, bottom, height, line, by, result }) {
+  try {
+    const n = "#" + ++releases, moved = ask(event, "translationInContainerView"), r = Math.round;
+    log("Pad Dock", n, "let go: answer by", by, result ? String(result.class()) : "none",
+      "| going", going === HOME ? "home" : going === SWITCHER ? "switcher" : going, "canceled", canceled,
+      "| height", r(bottom - at[1]), "needs", r(bottom - line), "dock", r(height),
+      "| from", moved ? r(bottom - at[1] + moved[1]) : "unknown", "sideways", moved ? r(moved[0]) : "unknown",
+      "| speed up", r(-velocity[1]), "sideways", r(velocity[0]));
+    const seen = [];
+    for (const wait of [0.3, 1.2]) after(wait, () => {
+      try {
+        seen.push(wait + "s " + presented());
+        if (seen.length === 2) log("Pad Dock", n, "dock there after", seen.join(", "));
+      } catch (e) { log("Pad Dock", n, String(e)); }
+    });
+  } catch (e) { log("Pad Dock:", String(e)); }
+}
 
 let ui = null;            // { context, scene, home, stock, dock }
 let on = true, setLibraryKey = false;
