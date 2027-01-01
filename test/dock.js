@@ -18,13 +18,7 @@ stays({ y: 845, v: -120 }); leaves({ y: 845, v: -80 });
 stays({ y: 780, v: 900 }); stays({ y: 780, side: true });            // the two that 0.1.1 lost
 for (const to of [1, 2, 3, 4]) leaves({ y: 780, to });
 leaves({ y: 780, canceled: true });
-assert(logs.some(l => /canceled true/.test(l)));
 const own = { class: () => "OwnResponse" }; assert.strictEqual(go({ y: 850, ios: own }), own);
-// Every release is logged, also the ones iOS decides.
-logs = []; later = []; go({ y: 780, v: 50, ios: own }); go({ y: 780, to: 4 });
-assert.match(logs[0], /answer by iOS OwnResponse .* height 72 needs 20 dock 100 \| from 10 sideways 3 \| speed up -50 /);
-assert.match(logs[1], /answer by nobody none \| going home /);
-later.slice(0, 2).forEach(f => f()); assert.match(logs[2], /dock there after 0.3s unknown, 1.2s unknown/);
 // A dock that is to stay is asked for directly, once per release, and only then.
 let asked = [], held, writable = true;
 const hold = (level, allows) => ({ allows, respondsToSelector_: () => true, level: () => level, gesturePossible() { return this.allows; },
@@ -39,6 +33,7 @@ go({ y: 780 }); assert.deepStrictEqual(settle(9, true), [1]);
 go({ y: 780 }); assert.deepStrictEqual(settle(9, false), [1]); assert.strictEqual(held.level(), 12); assert.strictEqual(held.allows, true);
 go({ y: 780 }); assert.deepStrictEqual(settle(12, false), [1]); assert.strictEqual(held.allows, true);
 for (const other of [6, 10, 11, 13]) { go({ y: 780 }); assert.deepStrictEqual(settle(other, false), [], String(other)); }
+assert.deepStrictEqual(logs, []);                                   // nothing is logged unless something is wrong
 writable = false; go({ y: 780 }); assert.deepStrictEqual(settle(9, false), [1, 0]); writable = true;
 for (const o of [{ y: 840 }, { y: 780, to: 4 }, { y: 780, to: 2 }, { y: 780, canceled: true }, { y: 780, ios: own }, { y: 780, to: 4, ios: KEEP }]) {
   go(o); assert.deepStrictEqual(settle(9, true), [], JSON.stringify(o));

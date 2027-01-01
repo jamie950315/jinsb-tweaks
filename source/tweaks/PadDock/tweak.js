@@ -3,7 +3,7 @@
 //
 // A hook makes SpringBoard wait for this script, and the dock lays itself out while folders and apps open, so hooks there
 // disturb those animations. The only one in here runs once, when a finger is lifted. always() costs nothing.
-const VERSION = "0.1.5";
+const VERSION = "0.1.6";
 const DOCK = "SBFloatingDockController", LIBRARY_KEY = "SBAppLibraryInDockEnabled";
 const has = (obj, sel) => !!obj && !!obj.respondsToSelector_(sel);
 const ask = (obj, sel) => has(obj, sel) ? obj[sel]() : null;
@@ -19,7 +19,7 @@ const easy = always("SBHomeGestureDockSwitcherModifier", "_hasTraveledSufficient
 // iOS can still say no: the finger drifted sideways, or was moving down a little as it left the glass. Neither should cost
 // the dock here. What counts is where the finger was: above the chosen share of the dock's height, the dock stays.
 const GLIDE = 0.15;       // iOS lets the finger go on for this many seconds; here only upwards
-const HOME = 4, SWITCHER = 3, PRESENT = "SBPresentDockSwitcherEventResponse";
+const PRESENT = "SBPresentDockSwitcherEventResponse";
 hook("SBHomeGestureDockSwitcherModifier", "_updateForGestureDidEndWithEvent:", (self, orig, event) => {
   const answer = orig(event);
   if (!on) return answer;
@@ -27,12 +27,11 @@ hook("SBHomeGestureDockSwitcherModifier", "_updateForGestureDidEndWithEvent:", (
     const share = Number(pref("share")) / 100, target = self.valueForKey_("_delegate");
     const going = target ? Number(target.currentFinalDestination()) : -1;
     const canceled = !!event.isCanceled(), at = event.locationInContainerView(), velocity = event.velocityInContainerView();
-    const bottom = self.switcherViewBounds()[3], height = self.floatingDockHeight(), line = bottom - height * share;
+    const line = self.switcherViewBounds()[3] - self.floatingDockHeight() * share;
     const ours = !answer && !!pref("easy") && share > 0 && share <= 0.25 && going === 0 && !canceled
       && at[1] + Math.min(velocity[1], 0) * GLIDE < line;
     const result = ours ? cls(PRESENT).alloc().init() : answer;
     if (result && going === 0 && !canceled && pref("easy") && String(result.class()) === PRESENT) keep();
-    report({ event, going, canceled, at, velocity, bottom, height, line, by: ours ? "Pad Dock" : answer ? "iOS" : "nobody", result });
     return result;
   } catch (e) { log("Pad Dock:", String(e)); return answer; }
 });
@@ -54,9 +53,9 @@ function keep() {
     keeping = false;
     try {
       if (!on) return;
-      const before = presented(), held = holder();
+      const held = holder();
       // Others that forbid gestures, such as the lock screen or an app that is opening, have their reasons.
-      if (!open(held) && level(held) !== SWIPE && level(held) !== OWN) return log("Pad Dock: not kept, held by", before);
+      if (!open(held) && level(held) !== SWIPE && level(held) !== OWN) return;
       move(1);
       // The dock's own hold copies that rule from the one before it. With it, a tap outside could not put the dock away.
       const own = holder();
@@ -64,36 +63,8 @@ function keep() {
         try { own.setValue_forKey_(1, "gesturePossible"); } catch (e) { log("Pad Dock: keep", String(e)); }
         if (!open(own)) { move(0); return log("Pad Dock: not kept, could not be put away again"); }
       }
-      log("Pad Dock: keep, before", before, "now", presented());
     } catch (e) { log("Pad Dock: keep", String(e)); }
   });
-}
-
-// Every release gets a numbered line, and a second one that says whether the dock was still there afterwards. A dock that
-// goes away without a new line was not decided by the hook above. Heights are points above the bottom of the screen.
-let releases = 0;
-// As shown / level of the hold / whether the hold allows gestures.
-const presented = () => {
-  if (!ui || !has(ui.dock, "isFloatingDockPresented")) return "unknown";
-  const held = holder();
-  return !!ui.dock.isFloatingDockPresented() + "/" + level(held) + (open(held) ? "" : "/closed");
-};
-function report({ event, going, canceled, at, velocity, bottom, height, line, by, result }) {
-  try {
-    const n = "#" + ++releases, moved = ask(event, "translationInContainerView"), r = Math.round;
-    log("Pad Dock", n, "let go: answer by", by, result ? String(result.class()) : "none",
-      "| going", going === HOME ? "home" : going === SWITCHER ? "switcher" : going, "canceled", canceled,
-      "| height", r(bottom - at[1]), "needs", r(bottom - line), "dock", r(height),
-      "| from", moved ? r(bottom - at[1] + moved[1]) : "unknown", "sideways", moved ? r(moved[0]) : "unknown",
-      "| speed up", r(-velocity[1]), "sideways", r(velocity[0]));
-    const seen = [];
-    for (const wait of [0.3, 1.2]) after(wait, () => {
-      try {
-        seen.push(wait + "s " + presented());
-        if (seen.length === 2) log("Pad Dock", n, "dock there after", seen.join(", "));
-      } catch (e) { log("Pad Dock", n, String(e)); }
-    });
-  } catch (e) { log("Pad Dock:", String(e)); }
 }
 
 let ui = null;            // { context, scene, home, stock, dock }
