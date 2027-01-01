@@ -1,9 +1,9 @@
 // Pad Dock for jinsb, iOS 27: the iPad's floating dock on an iPhone, on the Home Screen and in apps.
 // How to make SpringBoard create the dock was learned from Cyanide (kolbicz, after hxhlb/cyanide, AGPL-3.0).
 //
-// There is no hook() in here on purpose. A hook makes SpringBoard wait for this script, and the dock lays itself out
-// while folders and apps open, so hooks there disturb those animations. always() costs nothing.
-const VERSION = "0.1.0";
+// A hook makes SpringBoard wait for this script, and the dock lays itself out while folders and apps open, so hooks there
+// disturb those animations. The only one in here runs once, when a finger is lifted. always() costs nothing.
+const VERSION = "0.1.1";
 const DOCK = "SBFloatingDockController", LIBRARY_KEY = "SBAppLibraryInDockEnabled";
 const has = (obj, sel) => !!obj && !!obj.respondsToSelector_(sel);
 const ask = (obj, sel) => has(obj, sel) ? obj[sel]() : null;
@@ -15,6 +15,21 @@ const gates = [always("+" + DOCK, "isFloatingDockSupported", 1), always("+" + DO
 // When the finger is lifted in an app, iOS keeps the dock only if the finger went as far as going home needs. Without that
 // rule the other one decides alone: where the finger was heading has to be a quarter of the dock's height up.
 const easy = always("SBHomeGestureDockSwitcherModifier", "_hasTraveledSufficientDistanceForHomeOrAppSwitcher", 1);
+
+// That quarter is a number in iOS's own code. A smaller share is decided here, after iOS has said no.
+const GLIDE = 0.15;       // iOS lets the finger go on for this many seconds
+hook("SBHomeGestureDockSwitcherModifier", "_updateForGestureDidEndWithEvent:", (self, orig, event) => {
+  const answer = orig(event);
+  try {
+    const share = Number(pref("share")) / 100;
+    if (answer || !on || !pref("easy") || !(share > 0 && share < 0.25) || event.isCanceled()) return answer;
+    const target = self.valueForKey_("_delegate");
+    if (!target || Number(target.currentFinalDestination()) !== 0 || self._rubberbandedOutOfDockHorizontally()) return answer;
+    const y = event.locationInContainerView()[1] + event.velocityInContainerView()[1] * GLIDE;
+    if (y >= self.switcherViewBounds()[3] - self.floatingDockHeight() * share) return answer;
+    return cls("SBPresentDockSwitcherEventResponse").alloc().init();
+  } catch (e) { log("Pad Dock:", String(e)); return answer; }
+});
 
 let ui = null;            // { context, scene, home, stock, dock }
 let on = true, setLibraryKey = false;
