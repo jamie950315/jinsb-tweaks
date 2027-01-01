@@ -3,6 +3,16 @@
  "description": "擋廣告和好玩的 iOS 27 tweak",
  "packages": [
   {
+   "id": "dev.0ruka.crt",
+   "name": "CRT",
+   "version": "0.1.0",
+   "author": "Jamie",
+   "description": "解鎖螢幕時播放老電視開機般的 CRT、虹膜、布幕、百葉窗或雜訊轉場特效（致敬 TVLock）。所有動畫皆交由系統渲染，不殘留畫面且觸控完全穿透。",
+   "section": "Fun",
+   "file": "packages/dev.0ruka.crt-0.1.0.json",
+   "sha256": "e59ed094a7d87b33ee19f01828e055feac438eb6ad583bafa778a75b4285996b"
+  },
+  {
    "id": "dev.0ruka.charge",
    "name": "Charge",
    "version": "0.1.0",
@@ -31,6 +41,16 @@
    "section": "Notifications",
    "file": "packages/dev.0ruka.edgy-0.1.0.json",
    "sha256": "b2ef4476a6acfb3496a83736b3d4535b48ebd24d2e9b42ba39f515134051e2a6"
+  },
+  {
+   "id": "dev.0ruka.flurry",
+   "name": "Flurry",
+   "version": "0.1.0",
+   "author": "Jamie",
+   "description": "在螢幕上落下雪花、細雨、櫻花、螢火蟲或煙火，全程交由 Core Animation 渲染，支援背景顯示、風向、大小、速度與自訂顏色。",
+   "section": "Fun",
+   "file": "packages/dev.0ruka.flurry-0.1.0.json",
+   "sha256": "11d124cfccb32e9deee99e23e2ea01182a62a67d503112c83762b4984d4c016a"
   },
   {
    "id": "dev.0ruka.goose",
@@ -64,6 +84,16 @@
    "sha256": "5b5c9de7f3d8cf311e45c624e457f0f218702d2d1da5bb4766e12de49dc472be"
   },
   {
+   "id": "dev.0ruka.livewall",
+   "name": "Livewall",
+   "version": "0.1.0",
+   "author": "Jamie",
+   "description": "在主畫面圖示後方顯示流暢的動態桌布，完全由 Core Animation 繪製，支援極光、星空、駭客任務與熔岩燈四種風格。",
+   "section": "Home Screen",
+   "file": "packages/dev.0ruka.livewall-0.1.0.json",
+   "sha256": "5690073b1db666a7f90bec0180daa84ba8bf867382a1e1af021a0801d585b50f"
+  },
+  {
    "id": "dev.0ruka.paddock",
    "name": "Pad Dock",
    "version": "0.1.7",
@@ -72,6 +102,46 @@
    "section": "Dock",
    "file": "packages/dev.0ruka.paddock-0.1.7.json",
    "sha256": "0caf5c79c95e0cbcd9d48dc63e8e7f34e7dbe9dacf6c749095ba15c8d8fc13e0"
+  },
+  {
+   "id": "dev.0ruka.perapp",
+   "name": "PerApp",
+   "version": "0.1.0",
+   "author": "Jamie",
+   "description": "依個別 App 自動套用不自動鎖定、鎖定直向或允許旋轉、調整媒體音量，離開或鎖定時自動還原。",
+   "section": "Useful",
+   "file": "packages/dev.0ruka.perapp-0.1.0.json",
+   "sha256": "e334e0dd5573fc534443d8f2fd77ed95cc154442ef163198f24e748b541016ec"
+  },
+  {
+   "id": "dev.0ruka.skipbuttons",
+   "name": "SkipButtons",
+   "version": "0.1.0",
+   "author": "Jamie",
+   "description": "播放音樂時長按音量鍵切換上／下一首，短按維持原本調整音量。支援螢幕關閉與鎖定畫面，並避開截圖、關機、SOS、相機快門、響鈴、通話與鬧鐘。",
+   "section": "Useful",
+   "file": "packages/dev.0ruka.skipbuttons-0.1.0.json",
+   "sha256": "0659615ccdc354d3a5ef368b4d4df85d5d9f56f05bd8822ef0b44f66fcab4460"
+  },
+  {
+   "id": "dev.0ruka.taplock",
+   "name": "TapLock",
+   "version": "0.1.0",
+   "author": "Jamie",
+   "description": "在主畫面或鎖定畫面的空白處點兩下（或三下）即可鎖定並關閉螢幕，行為與側邊按鈕相同。",
+   "section": "Useful",
+   "file": "packages/dev.0ruka.taplock-0.1.0.json",
+   "sha256": "b2aae789c5d7d4eea29078fd6bc344f4c626bdba647291fa01e1f6d51fef8779"
+  },
+  {
+   "id": "dev.0ruka.waves",
+   "name": "Waves",
+   "version": "0.1.0",
+   "author": "Jamie",
+   "description": "致敬 Mitsuha：播放音樂時在鎖定畫面底部顯示依專輯封面配色的半透明波浪。依播放狀態擺動，不會分析聲音。",
+   "section": "Lock Screen",
+   "file": "packages/dev.0ruka.waves-0.1.0.json",
+   "sha256": "21a5ecf443469650ff052603f13594ffc60a8ddd63ab251a00c3f3e8d373772e"
   }
  ]
 }

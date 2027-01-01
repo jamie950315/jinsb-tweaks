@@ -370,8 +370,6 @@ if (typeof cls === "function") {
     hook("SBSwitcherController", "layoutStateTransitionCoordinator:transitionDidBeginWithTransitionContext:", (self, orig, coord, ctx) => { orig(coord, ctx); if (on) queueRefresh(); });
   if (classHas("SBSwitcherController", "layoutStateTransitionCoordinator:transitionDidEndWithTransitionContext:"))
     hook("SBSwitcherController", "layoutStateTransitionCoordinator:transitionDidEndWithTransitionContext:", (self, orig, coord, ctx) => { orig(coord, ctx); if (on) queueRefresh(); });
-  if (classHas("SpringBoard", "frontDisplayDidChange:"))
-    hook("SpringBoard", "frontDisplayDidChange:", (self, orig, disp) => { orig(disp); if (on) queueRefresh(); });
   if (classHas("SBBacklightController", "_notifyObserversDidTransitionToBacklightState:source:"))
     hook("SBBacklightController", "_notifyObserversDidTransitionToBacklightState:source:", (self, orig, st, src) => { orig(st, src); if (on) queueRefresh(); });
   onPrefs(handlePrefs);
