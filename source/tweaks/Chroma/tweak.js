@@ -1,8 +1,8 @@
 // Chroma for jinsb, iOS 27: adjustable rainbow screen edge glow and home bar.
 // Homage to Edge and ChromaHomeBarX. All motion runs on the render server via Core Animation
-// (low preferredFrameRateRange, zero repeating timers, hooks defer heavy work via one-shot after).
-const VERSION = "0.1.2";
-const FPS_RANGE = [10, 20, 15], REPEAT_FOREVER = 1e9, WINDOW_LEVEL = 100000000, BAR_TAG = 0x43485201;
+// (low preferredFrameRateRange, static rasterized mask, zero repeating timers, hooks defer work via after).
+const VERSION = "0.1.3";
+const REPEAT_FOREVER = 1e9, WINDOW_LEVEL = 100000000, BAR_TAG = 0x43485201;
 const EDGE_ANIM = "chroma.edge", BAR_ANIM = "chroma.bar", DEFAULT_COLORS = "#00E5FF,#7C4DFF,#FF4081";
 const PILL_CLASSES = ["MTLumaDodgePillView", "MTStaticColorPillView", "CSAlwaysOnHomeAffordancePillView"];
 const STYLES = ["Rainbow", "Sunset", "Ocean", "Neon", "Custom"];
@@ -33,6 +33,48 @@ const warnOnce = (k, msg) => { if (!warned.has(k)) { warned.add(k); log("Chroma:
 const cycleDuration = speed => (speed > 0 ? 32 / speed : 0);
 const concentricRadius = (screenR, inset) => Math.max(0, (Number(screenR) || 0) - Math.max(0, Number(inset) || 0));
 
+function fpsRange(fps, speed) {
+  const s = clamp(speed, 0, 10, 0);
+  if (s <= 0) return null;
+  const cap = Math.round(clamp(fps, 5, 30, 10));
+  // At default or lower fps, pick the lowest smooth rate for the current speed (~7.5 deg/frame at speed 4).
+  const autoPref = Math.max(5, Math.ceil(s * 1.5));
+  const pref = cap <= 10 ? Math.min(cap, autoPref) : cap;
+  const lo = Math.max(5, Math.min(pref, Math.floor(pref * 0.75)));
+  return [lo, pref, pref];
+}
+
+function advancePhase(phase, elapsed, duration, dir, period) {
+  const p = Number(period) || 0;
+  if (p <= 0) return 0;
+  const norm = x => ((x % p) + p) % p;
+  const base = norm(Number(phase) || 0);
+  const d = Number(duration) || 0, dt = Number(elapsed) || 0;
+  if (d <= 0 || dt <= 0) return base;
+  const frac = (dt % d) / d;
+  return norm(base + frac * (dir < 0 ? -1 : 1) * p);
+}
+
+function edgeDecision(st) {
+  const visible = !!(st.on && st.enabled && st.displayActive && (st.lock || !st.locked));
+  const animate = visible && !st.solid && st.speed > 0
+    && !(st.lowpowerPref && st.lowPowerMode)
+    && !(st.appstillPref && st.inApp && !st.locked);
+  return { visible, animate };
+}
+
+function barDecision(st) {
+  const attach = !!(st.on && st.enabled && (st.lock || !st.onLock));
+  const animate = attach && !!st.displayActive && !!st.onScreen && !st.solid && st.speed > 0
+    && !(st.lowpowerPref && st.lowPowerMode)
+    && !(st.appstillPref && st.inApp && !st.locked);
+  return { attach, animate };
+}
+
+function maskSignature(W, H, scale, r, width, inset, glow, strength) {
+  return [W, H, scale, r, width, inset, glow, strength].join("|");
+}
+
 function parseHexColors(text) {
   const parts = String(text || "").split(","), out = [];
   for (let i = 0; i < parts.length; i++) {
@@ -56,12 +98,15 @@ const cfg = () => {
     glowstrength: clamp(pref("glowstrength"), 10, 100, 70) / 100,
     speed: clamp(pref("speed"), 0, 10, 4),
     reverse: !!pref("reverse"),
+    fps: Math.round(clamp(pref("fps"), 5, 30, 10)),
     style,
     colors: String(pref("colors") || DEFAULT_COLORS),
     vivid: clamp(pref("vivid"), 30, 100, 90) / 100,
     bar: pref("bar") !== false,
     barspeed: clamp(pref("barspeed"), 0, 10, 4),
     lock: pref("lock") !== false,
+    appstill: pref("appstill") !== false,
+    lowpower: pref("lowpower") !== false,
   };
 };
 
@@ -100,14 +145,14 @@ function paletteColors(c, cycles) {
   return { colors: out, solid: false };
 }
 
-function makeAnim(keyPath, from, to, duration) {
+function makeAnim(keyPath, from, to, duration, range) {
   const a = cls("CABasicAnimation").animationWithKeyPath_(keyPath);
   a.setFromValue_(from); a.setToValue_(to);
   a.setDuration_(duration); a.setRepeatCount_(REPEAT_FOREVER);
   a.setRemovedOnCompletion_(false);
   const tf = cls("CAMediaTimingFunction");
   if (tf) a.setTimingFunction_(tf.functionWithName_("linear"));
-  if (has(a, "setPreferredFrameRateRange:")) a.setPreferredFrameRateRange_(FPS_RANGE);
+  if (range && has(a, "setPreferredFrameRateRange:")) a.setPreferredFrameRateRange_(range);
   return a;
 }
 function noImplicit(fn) {
@@ -116,11 +161,63 @@ function noImplicit(fn) {
   try { fn(); } finally { CAT.commit(); }
 }
 
-// ---- Lock state ----
-let lockMgr = null;
+// ---- System state (lock, display active/dim, front app, low power) ----
+let lockMgr = null, backlight = null, procInfo = null, cachedScene = null, cachedSwc = null;
+function uptime() {
+  if (!procInfo) { const c = cls("NSProcessInfo"); procInfo = has(c, "processInfo") ? c.processInfo() : null; }
+  return has(procInfo, "systemUptime") ? Number(procInfo.systemUptime()) : Date.now() / 1000;
+}
+function isLowPowerMode() {
+  if (!procInfo) { const c = cls("NSProcessInfo"); procInfo = has(c, "processInfo") ? c.processInfo() : null; }
+  return has(procInfo, "isLowPowerModeEnabled") && !!procInfo.isLowPowerModeEnabled();
+}
 function isLocked() {
   if (!lockMgr) { const c = cls("SBLockScreenManager"); lockMgr = has(c, "sharedInstance") ? c.sharedInstance() : null; }
   return has(lockMgr, "isUILocked") && !!lockMgr.isUILocked();
+}
+function getBacklight() {
+  if (!backlight) {
+    const c = cls("SBBacklightController");
+    backlight = has(c, "sharedInstanceForMainDisplayIfExists") ? c.sharedInstanceForMainDisplayIfExists() : null;
+  }
+  return backlight;
+}
+// Proven from SpringBoard disassembly:
+//   screenIsOn  => blsBacklight.backlightState == 2 || 3
+//   screenIsDim => blsBacklight.backlightState != 2 (3 is Always-On / dimmed, 0/1 is off)
+function isDisplayActive() {
+  const b = getBacklight();
+  if (!b) return true;
+  if (has(b, "screenIsOn") && !b.screenIsOn()) return false;
+  if (has(b, "screenIsDim") && !!b.screenIsDim()) return false;
+  return true;
+}
+function getSwitcher() {
+  if (cachedSwc && has(cachedSwc, "unlockedEnvironmentMode")) return cachedSwc;
+  const sc = (edge && edge.scene) || cachedScene || findScene();
+  if (!sc) return null;
+  cachedScene = sc;
+  try {
+    const del = has(sc, "delegate") ? sc.delegate() : null;
+    const ctx = has(del, "_sbWindowSceneContext") ? del._sbWindowSceneContext() : null;
+    cachedSwc = has(ctx, "switcherController") ? ctx.switcherController() : null;
+  } catch (_) {}
+  return cachedSwc;
+}
+function isInApp(locked) {
+  if (locked) return false;
+  const swc = getSwitcher();
+  return !!(swc && has(swc, "unlockedEnvironmentMode") && Number(swc.unlockedEnvironmentMode()) === 3);
+}
+function runtimeState(c) {
+  const locked = isLocked();
+  return {
+    on,
+    locked,
+    displayActive: isDisplayActive(),
+    lowPowerMode: c.lowpower ? isLowPowerMode() : false,
+    inApp: c.appstill ? isInApp(locked) : false,
+  };
 }
 
 // ---- Home bar pills ----
@@ -160,8 +257,23 @@ function onLockScreen(pill) {
   for (let v = pill.superview(), i = 0; holder && v && i < 6; v = v.superview(), i++) if (v.isKindOfClass_(holder)) return true;
   return false;
 }
+function isPillOnScreen(pill, onLock, locked) {
+  try {
+    if (!pill || !pill.superview() || !pill.window()) return false;
+    if (onLock !== locked) return false;
+    for (let v = pill; v; v = v.superview()) {
+      if (has(v, "isHidden") && v.isHidden()) return false;
+      if (has(v, "alpha") && Number(v.alpha()) <= 0.01) return false;
+    }
+    const w = pill.window();
+    if (has(w, "isHidden") && w.isHidden()) return false;
+    const b = pill.bounds();
+    return !!b && Number(b[2]) > 0 && Number(b[3]) > 0;
+  } catch (_) { return false; }
+}
 function detachEntry(entry) {
   entry.grad.removeAnimationForKey_(BAR_ANIM);
+  entry.anim = null;
   entry.host.removeFromSuperview(); restorePillLook(entry);
 }
 function dropLockPills() {
@@ -169,20 +281,57 @@ function dropLockPills() {
   for (let i = 0; i < pills.length; i++) try { if (onLockScreen(pills[i].view)) detachEntry(pills[i]); else keep.push(pills[i]); } catch (_) {}
   pills = keep;
 }
-function styleBarEntry(entry, c, pal) {
+function freezeBarEntry(entry, now) {
+  if (entry.anim) {
+    entry.phase = advancePhase(entry.anim.phase, now - entry.anim.startTime, entry.anim.duration, 1, entry.anim.cycleW);
+    entry.anim = null;
+  }
+  entry.grad.removeAnimationForKey_(BAR_ANIM);
+  entry.grad.setValue_forKeyPath_(-entry.phase, "transform.translation.x");
+}
+function styleBarEntry(entry, c, pal, rs) {
   const b = entry.view.bounds(), w = Math.max(Number(b[2]) || 0, 120), h = Math.max(Number(b[3]) || 0, 5), cycleW = w * 3;
+  const onLock = onLockScreen(entry.view);
+  const onScreen = isPillOnScreen(entry.view, onLock, rs.locked);
+  const dec = barDecision({
+    on: rs.on, enabled: c.bar, lock: c.lock, locked: rs.locked,
+    displayActive: rs.displayActive, lowPowerMode: rs.lowPowerMode, lowpowerPref: c.lowpower,
+    inApp: rs.inApp, appstillPref: c.appstill, solid: pal.solid, speed: c.barspeed,
+    onLock, onScreen,
+  });
+  const now = uptime();
+  const layoutKey = [b[2] || w, b[3] || h, cycleW, c.style, c.style === "Custom" ? c.colors : c.vivid].join("|");
   noImplicit(() => {
-    entry.host.setFrame_([0, 0, b[2] || w, b[3] || h]);
-    const hl = entry.host.layer();
-    hl.setOpacity_(1); hl.setCornerRadius_(h / 2); hl.setCornerCurve_("continuous"); hl.setMasksToBounds_(true);
-    entry.grad.setFrame_([0, 0, cycleW * 2, b[3] || h]);
-    entry.grad.setColors_(pal.colors);
-    entry.grad.setStartPoint_([0, 0.5]); entry.grad.setEndPoint_([1, 0.5]);
+    if (entry.layoutKey !== layoutKey) {
+      entry.host.setFrame_([0, 0, b[2] || w, b[3] || h]);
+      const hl = entry.host.layer();
+      hl.setOpacity_(1); hl.setCornerRadius_(h / 2); hl.setCornerCurve_("continuous"); hl.setMasksToBounds_(true);
+      entry.grad.setFrame_([0, 0, cycleW * 2, b[3] || h]);
+      entry.grad.setColors_(pal.colors);
+      entry.grad.setStartPoint_([0, 0.5]); entry.grad.setEndPoint_([1, 0.5]);
+      entry.layoutKey = layoutKey;
+    }
+    if (entry.phase == null) entry.phase = 0;
+    else entry.phase = ((entry.phase % cycleW) + cycleW) % cycleW;
+    if (!dec.animate) {
+      freezeBarEntry(entry, now);
+      return;
+    }
+    const range = fpsRange(c.fps, c.barspeed);
+    const dur = cycleDuration(c.barspeed);
+    const cur = entry.anim;
+    if (cur && cur.cycleW === cycleW && cur.duration === dur && cur.rangeKey === String(range) && entry.grad.animationForKey_(BAR_ANIM)) {
+      return;
+    }
+    if (cur) entry.phase = advancePhase(cur.phase, now - cur.startTime, cur.duration, 1, cur.cycleW);
+    entry.phase = ((entry.phase % cycleW) + cycleW) % cycleW;
     entry.grad.removeAnimationForKey_(BAR_ANIM);
-    if (!pal.solid && c.barspeed > 0) entry.grad.addAnimation_forKey_(makeAnim("transform.translation.x", 0, -cycleW, cycleDuration(c.barspeed)), BAR_ANIM);
+    entry.grad.setValue_forKeyPath_(-entry.phase, "transform.translation.x");
+    entry.grad.addAnimation_forKey_(makeAnim("transform.translation.x", -entry.phase, -entry.phase - cycleW, dur, range), BAR_ANIM);
+    entry.anim = { phase: entry.phase, startTime: now, duration: dur, cycleW, rangeKey: String(range) };
   });
 }
-function attachPill(pill, c, pal) {
+function attachPill(pill, c, pal, rs) {
   if (!pill || !has(pill, "layer") || !has(pill, "bounds")) return;
   try {
     // Without a superview yet, didMoveToWindow queues the pill again once its place is known.
@@ -204,11 +353,11 @@ function attachPill(pill, c, pal) {
         grad = (sl && sl.length) ? sl[0] : cls("CAGradientLayer").layer();
         if (!sl || !sl.length) host.layer().addSublayer_(grad);
       }
-      entry = { view: pill, host, grad, saved: null, seen: !!pill.superview() };
+      entry = { view: pill, host, grad, saved: null, seen: !!pill.superview(), phase: 0, anim: null, layoutKey: "" };
       pills.push(entry);
     }
     if (pill.superview()) entry.seen = true;
-    suppressPillLook(pill, entry); styleBarEntry(entry, c, pal);
+    suppressPillLook(pill, entry); styleBarEntry(entry, c, pal, rs);
   } catch (e) { warnOnce("bar-attach", String(e)); }
 }
 function queuePill(view) {
@@ -220,8 +369,8 @@ function queuePill(view) {
     const batch = pending; pending = [];
     if (!on) return;
     const c = cfg(); if (!c.bar) return;
-    const pal = paletteColors(c, 2);
-    for (let i = 0; i < batch.length; i++) attachPill(batch[i], c, pal);
+    const pal = paletteColors(c, 2), rs = runtimeState(c);
+    for (let i = 0; i < batch.length; i++) attachPill(batch[i], c, pal, rs);
   });
 }
 function prunePills() {
@@ -242,7 +391,7 @@ function clearBars() {
     for (let i = 0; i < found.length; i++) { const h = findBarHost(found[i]); if (h) try { h.removeFromSuperview(); } catch (_) {} }
   }
 }
-function applyBars(c) {
+function applyBars(c, rs) {
   prunePills();
   if (!on || !c.bar) return clearBars();
   if (!c.lock) dropLockPills();
@@ -250,9 +399,9 @@ function applyBars(c) {
   for (let ci = 0; ci < PILL_CLASSES.length; ci++) {
     if (!cls(PILL_CLASSES[ci])) continue;
     const found = views(PILL_CLASSES[ci]);
-    for (let i = 0; i < found.length; i++) attachPill(found[i], c, pal);
+    for (let i = 0; i < found.length; i++) attachPill(found[i], c, pal, rs);
   }
-  for (let i = 0; i < pills.length; i++) try { styleBarEntry(pills[i], c, pal); } catch (_) {}
+  for (let i = 0; i < pills.length; i++) try { styleBarEntry(pills[i], c, pal, rs); } catch (_) {}
 }
 
 // ---- Screen edge overlay ----
@@ -280,10 +429,18 @@ function screenCornerRadius(scene, window) {
   if (has(tc, "displayCornerRadius")) { const r = Number(tc.displayCornerRadius()); if (r > 0) return r; }
   return 0;
 }
+function screenScale(scene, window) {
+  const scr = scene ? scene.screen() : cls("UIScreen").mainScreen();
+  if (has(scr, "scale")) { const s = Number(scr.scale()); if (s > 0) return s; }
+  const tc = window ? window.traitCollection() : null;
+  if (has(tc, "displayScale")) { const s = Number(tc.displayScale()); if (s > 0) return s; }
+  return 2;
+}
 function ensureEdge() {
   if (edge) return edge;
   const scene = findScene();
   if (!scene) { warnOnce("no-scene", "no window scene for edge overlay"); return null; }
+  cachedScene = scene;
   const b = scene.screen().bounds(), W = Number(b[2]), H = Number(b[3]);
   const PassWin = cls("SBFTouchPassThroughWindow");
   const window = PassWin && classHas("SBFTouchPassThroughWindow", "initWithWindowScene:role:debugName:")
@@ -300,62 +457,107 @@ function ensureEdge() {
   const host = cls("CALayer").layer(); host.setFrame_([0, 0, W, H]); host.setMasksToBounds_(true);
   const grad = cls("CAGradientLayer").layer(); grad.setType_("conic"); grad.setStartPoint_([0.5, 0.5]); grad.setEndPoint_([0.5, 0]);
   const mask = cls("CALayer").layer(); mask.setFrame_([0, 0, W, H]);
-  // Glow rings sit beneath the crisp line inside the same mask layer (zero extra windows/gradients).
+  // Glow rings sit beneath the crisp line inside a static rasterized mask layer (zero per-frame shadow blurs).
   const glowLayers = GLOW_STOPS.map(() => { const gl = cls("CALayer").layer(); mask.addSublayer_(gl); return gl; });
   const line = cls("CALayer").layer(); mask.addSublayer_(line);
   host.setMask_(mask); host.addSublayer_(grad); vc.view().layer().addSublayer_(host);
-  return (edge = { window, vc, host, grad, mask, line, glowLayers, scene, W, H });
+  return (edge = { window, vc, host, grad, mask, line, glowLayers, scene, W, H, maskKey: "", palKey: "", phase: 0, anim: null });
 }
-function applyEdge(c) {
-  if (!on || !c.edge) { if (edge) { edge.grad.removeAnimationForKey_(EDGE_ANIM); edge.window.setHidden_(true); } return; }
+function freezeEdge(e, now) {
+  if (e.anim) {
+    e.phase = advancePhase(e.anim.phase, now - e.anim.startTime, e.anim.duration, e.anim.dir, Math.PI * 2);
+    e.anim = null;
+  }
+  e.grad.removeAnimationForKey_(EDGE_ANIM);
+  e.grad.setValue_forKeyPath_(e.phase, "transform.rotation.z");
+}
+function applyEdge(c, rs) {
+  if (!rs.on || !c.edge) {
+    if (edge) noImplicit(() => { freezeEdge(edge, uptime()); edge.window.setHidden_(true); });
+    return;
+  }
   const e = ensureEdge(); if (!e) return;
   const { W, H, host, grad, mask, line, glowLayers, window, scene } = e;
   const r = concentricRadius(screenCornerRadius(scene, window), c.inset);
-  const side = Math.ceil(Math.hypot(W, H)) + 4, wcg = whiteCG(), pal = paletteColors(c, 1);
-  const toAngle = c.reverse ? -Math.PI * 2 : Math.PI * 2;
-  const hide = !c.lock && isLocked();
-  const rings = glowRings(c.width, c.glow, c.glowstrength);
+  const scale = screenScale(scene, window);
+  const side = Math.ceil(Math.hypot(W, H)) + 4, pal = paletteColors(c, 1);
+  const dir = c.reverse ? -1 : 1;
+  const dec = edgeDecision({
+    on: rs.on, enabled: c.edge, lock: c.lock, locked: rs.locked,
+    displayActive: rs.displayActive, lowPowerMode: rs.lowPowerMode, lowpowerPref: c.lowpower,
+    inApp: rs.inApp, appstillPref: c.appstill, solid: pal.solid, speed: c.speed,
+  });
+  const mKey = maskSignature(W, H, scale, r, c.width, c.inset, c.glow, c.glowstrength);
+  const pKey = [c.style, c.style === "Custom" ? c.colors : c.vivid].join("|");
+  const now = uptime();
   noImplicit(() => {
-    window.setFrame_([0, 0, W, H]); host.setFrame_([0, 0, W, H]); host.setOpacity_(c.opacity);
-    grad.setFrame_([(W - side) / 2, (H - side) / 2, side, side]); grad.setColors_(pal.colors);
-    mask.setFrame_([0, 0, W, H]);
-    for (let i = 0; i < glowLayers.length; i++) {
-      const gl = glowLayers[i], ring = rings[i];
-      if (!ring) { gl.setOpacity_(0); gl.setHidden_(true); continue; }
-      const shift = c.inset > 0 ? Math.min(c.inset, ring.extra / 2) : 0;
-      const off = c.inset - shift;
-      gl.setHidden_(false);
-      gl.setFrame_([off, off, Math.max(0, W - off * 2), Math.max(0, H - off * 2)]);
-      gl.setCornerRadius_(r + shift); gl.setCornerCurve_("continuous");
-      gl.setBorderWidth_(ring.borderWidth); gl.setBorderColor_(wcg);
-      gl.setShadowColor_(wcg); gl.setShadowOpacity_(1); gl.setShadowOffset_([0, 0]);
-      gl.setShadowRadius_(ring.shadowRadius); gl.setOpacity_(ring.opacity);
+    host.setOpacity_(c.opacity);
+    if (e.palKey !== pKey) {
+      grad.setFrame_([(W - side) / 2, (H - side) / 2, side, side]); grad.setColors_(pal.colors);
+      e.palKey = pKey;
     }
-    line.setFrame_([c.inset, c.inset, Math.max(0, W - c.inset * 2), Math.max(0, H - c.inset * 2)]);
-    line.setCornerRadius_(r); line.setCornerCurve_("continuous");
-    line.setBorderWidth_(c.width); line.setBorderColor_(wcg);
-    grad.removeAnimationForKey_(EDGE_ANIM);
-    if (!pal.solid && c.speed > 0) grad.addAnimation_forKey_(makeAnim("transform.rotation.z", 0, toAngle, cycleDuration(c.speed)), EDGE_ANIM);
-    window.setHidden_(hide);
+    if (e.maskKey !== mKey) {
+      const wcg = whiteCG(), rings = glowRings(c.width, c.glow, c.glowstrength);
+      mask.setFrame_([0, 0, W, H]);
+      for (let i = 0; i < glowLayers.length; i++) {
+        const gl = glowLayers[i], ring = rings[i];
+        if (!ring) { gl.setOpacity_(0); gl.setHidden_(true); continue; }
+        const shift = c.inset > 0 ? Math.min(c.inset, ring.extra / 2) : 0;
+        const off = c.inset - shift;
+        gl.setHidden_(false);
+        gl.setFrame_([off, off, Math.max(0, W - off * 2), Math.max(0, H - off * 2)]);
+        gl.setCornerRadius_(r + shift); gl.setCornerCurve_("continuous");
+        gl.setBorderWidth_(ring.borderWidth); gl.setBorderColor_(wcg);
+        gl.setShadowColor_(wcg); gl.setShadowOpacity_(1); gl.setShadowOffset_([0, 0]);
+        gl.setShadowRadius_(ring.shadowRadius); gl.setOpacity_(ring.opacity);
+      }
+      line.setFrame_([c.inset, c.inset, Math.max(0, W - c.inset * 2), Math.max(0, H - c.inset * 2)]);
+      line.setCornerRadius_(r); line.setCornerCurve_("continuous");
+      line.setBorderWidth_(c.width); line.setBorderColor_(wcg);
+      mask.setShouldRasterize_(true); mask.setRasterizationScale_(scale);
+      e.maskKey = mKey;
+    }
+    if (!dec.animate) {
+      freezeEdge(e, now);
+    } else {
+      const range = fpsRange(c.fps, c.speed);
+      const dur = cycleDuration(c.speed);
+      const cur = e.anim;
+      const sameAnim = cur && cur.duration === dur && cur.dir === dir && cur.rangeKey === String(range) && grad.animationForKey_(EDGE_ANIM);
+      if (!sameAnim) {
+        if (cur) e.phase = advancePhase(cur.phase, now - cur.startTime, cur.duration, cur.dir, Math.PI * 2);
+        grad.removeAnimationForKey_(EDGE_ANIM);
+        grad.setValue_forKeyPath_(e.phase, "transform.rotation.z");
+        grad.addAnimation_forKey_(makeAnim("transform.rotation.z", e.phase, e.phase + dir * Math.PI * 2, dur, range), EDGE_ANIM);
+        e.anim = { phase: e.phase, startTime: now, duration: dur, dir, rangeKey: String(range) };
+      }
+    }
+    window.setHidden_(!dec.visible);
   });
 }
-// Locking or unlocking only hides or shows the finished overlay, so it costs a few messages.
-let lockQueued = false;
-function lockChanged() {
-  if (lockQueued) return;
-  lockQueued = true;
-  after(0.02, () => {
-    lockQueued = false;
-    if (!on || !edge || pref("edge") === false) return;
-    try { edge.window.setHidden_(pref("lock") === false && isLocked()); } catch (e) { warnOnce("lock", String(e)); }
+// Coalesce lock, backlight, and app-switch events into one deferred refresh.
+let refreshQueued = false;
+function queueRefresh() {
+  if (refreshQueued) return;
+  refreshQueued = true;
+  after(0.08, () => {
+    refreshQueued = false;
+    if (!on) return;
+    applyAll();
   });
 }
 function removeEdge() {
   if (!edge) return;
-  try { edge.grad.removeAnimationForKey_(EDGE_ANIM); edge.host.removeFromSuperlayer(); edge.window.setHidden_(true); edge.window.setRootViewController_(null); } catch (_) {}
+  try { edge.grad.removeAnimationForKey_(EDGE_ANIM); edge.anim = null; edge.host.removeFromSuperlayer(); edge.window.setHidden_(true); edge.window.setRootViewController_(null); } catch (_) {}
   edge = null;
 }
-function applyAll() { try { const c = cfg(); applyBars(c); applyEdge(c); } catch (e) { warnOnce("apply", String(e)); } }
+function applyAll() {
+  try {
+    const c = cfg(), rs = runtimeState(c);
+    applyBars(c, rs);
+    applyEdge(c, rs);
+  } catch (e) { warnOnce("apply", String(e)); }
+}
 
 // ---- Low-frequency hooks: return immediately and defer attachment ----
 function hookFactory(className, sel) {
@@ -373,8 +575,15 @@ if (typeof cls === "function") {
     if (!classHas(name, "didMoveToWindow")) return;
     hook(name, "didMoveToWindow", (self, orig) => { orig(); if (on) try { if (self.window()) queuePill(self); } catch (_) {} });
   });
-  if (classHas("SBLockScreenManager", "_setUILocked:")) hook("SBLockScreenManager", "_setUILocked:", (self, orig) => { orig(); if (on) lockChanged(); });
+  if (classHas("SBLockScreenManager", "_setUILocked:")) hook("SBLockScreenManager", "_setUILocked:", (self, orig) => { orig(); if (on) queueRefresh(); });
   else warnOnce("lock-hook", "SBLockScreenManager _setUILocked: unavailable");
+  if (classHas("SBBacklightController", "_notifyObserversDidTransitionToBacklightState:source:"))
+    hook("SBBacklightController", "_notifyObserversDidTransitionToBacklightState:source:", (self, orig, st, src) => { orig(st, src); if (on) queueRefresh(); });
+  else warnOnce("backlight-hook", "SBBacklightController _notifyObserversDidTransitionToBacklightState:source: unavailable");
+  if (classHas("SBSwitcherController", "layoutStateTransitionCoordinator:transitionDidBeginWithTransitionContext:"))
+    hook("SBSwitcherController", "layoutStateTransitionCoordinator:transitionDidBeginWithTransitionContext:", (self, orig, coord, ctx) => { orig(coord, ctx); if (on) queueRefresh(); });
+  if (classHas("SBSwitcherController", "layoutStateTransitionCoordinator:transitionDidEndWithTransitionContext:"))
+    hook("SBSwitcherController", "layoutStateTransitionCoordinator:transitionDidEndWithTransitionContext:", (self, orig, coord, ctx) => { orig(coord, ctx); if (on) queueRefresh(); });
   onPrefs(applyAll);
   onSwitch(v => { on = !!v; if (!on) { clearBars(); removeEdge(); return; } applyAll(); });
   applyAll();
