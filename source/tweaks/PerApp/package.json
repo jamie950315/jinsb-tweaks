@@ -1,0 +1,21 @@
+{
+ "id": "dev.0ruka.perapp",
+ "name": "PerApp",
+ "version": "0.1.0",
+ "author": "Jamie",
+ "description": "依個別 App 自動套用不自動鎖定、鎖定直向或允許旋轉、調整媒體音量，離開或鎖定時自動還原。",
+ "section": "Useful",
+ "prefs": [
+  { "kind": "note", "title": "App 清單（填主畫面名稱或 Bundle ID，以逗號或頓號分隔）" },
+  { "key": "awake", "title": "不自動鎖定的 App", "kind": "text", "default": "" },
+  { "key": "portrait", "title": "鎖定直向的 App", "kind": "text", "default": "" },
+  { "key": "landscape", "title": "可以旋轉的 App", "kind": "text", "default": "" },
+  { "kind": "note", "title": "音量（格式：App=百分比，例如 YouTube=40, Spotify=70）" },
+  { "key": "volume", "title": "進入 App 時的音量", "kind": "text", "default": "" },
+  { "kind": "note", "title": "不自動鎖定條件" },
+  { "key": "charging", "title": "只在充電時不自動鎖定", "kind": "switch", "default": false },
+  { "key": "minutes", "title": "最多保持亮著（分鐘，0 為不限）", "kind": "slider", "min": 0, "max": 120, "step": 5, "default": 0 },
+  { "kind": "note", "title": "切換提示" },
+  { "key": "hud", "title": "切換時顯示小提示", "kind": "switch", "default": true }
+ ]
+}
