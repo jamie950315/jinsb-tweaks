@@ -120,7 +120,12 @@ let blInst = null, lsmInst = null, mediaInst = null, ciCtx = null;
 let artColors = [FALLBACK_1, FALLBACK_2], artKey = null, artImgRef = null;
 const isScreenOn = () => { if (!blInst && C("SBBacklightController")) blInst = ask(C("SBBacklightController"), "sharedInstanceForMainDisplayIfExists"); return blInst && has(blInst, "screenIsOn") ? !!blInst.screenIsOn() : true; };
 const isLocked = () => { if (!lsmInst && C("SBLockScreenManager")) lsmInst = ask(C("SBLockScreenManager"), "sharedInstance"); return lsmInst && has(lsmInst, "isUILocked") ? !!lsmInst.isUILocked() : false; };
-const isPlaying = () => { if (!mediaInst && C("SBMediaController")) mediaInst = ask(C("SBMediaController"), "sharedInstanceIfExists"); return mediaInst && has(mediaInst, "isPlaying") ? !!mediaInst.isPlaying() : false; };
+const isPlaying = () => {
+  if (!mediaInst && C("SBMediaController")) mediaInst = ask(C("SBMediaController"), "sharedInstanceIfExists");
+  if (!mediaInst || !has(mediaInst, "isPlaying") || !mediaInst.isPlaying()) return false;
+  // _nowPlayingAppDidExit: clears nowPlayingApplication without resetting _lastNowPlayingAppIsPlaying.
+  return !has(mediaInst, "nowPlayingApplication") || !!mediaInst.nowPlayingApplication();
+};
 function isAppOpen() {
   if (isLocked()) return false;
   const sw = ask(C("SBMainSwitcherControllerCoordinator"), "sharedInstanceIfExists");
@@ -247,18 +252,28 @@ function buildBars(u, c, c1, c2) {
   wrap.setMask_(mask); stage.addSublayer_(wrap); nodes.push(wrap);
   u.nodes = nodes; u.paths = [];
 }
+function structSig(c) {
+  return `${c.style}|${c.height}|${c.strength}|${c.speed}|${c.glow}|${c.artwork}|${c.color1}|${c.color2}|${c.home}`;
+}
+function hideImmediate(u) {
+  animToken++; visible = false;
+  noImplicit(() => { u.stage.setOpacity_(0); u.win.setHidden_(true); clearNodes(u); });
+}
+let lastStructSig = "";
 function render(forceRebuild) {
   const c = cfg(), locked = isLocked(), screenOn = isScreenOn(), appOpen = locked ? false : isAppOpen();
   const show = shouldShow({ on, screenOn, previewing, playing: playingOverride !== null ? playingOverride : isPlaying(), locked, home: c.home, appOpen });
+  lastStructSig = structSig(c);
   if (!show) {
-    if (!ui || !visible) return;
-    visible = false; const tok = ++animToken, st = ui.stage, win = ui.win;
+    if (!ui) return;
+    if (!screenOn || !on) { hideImmediate(ui); return; }
+    if (!visible) return;
+    visible = false; const tok = ++animToken, st = ui.stage;
     st.removeAnimationForKey_("visScale"); st.removeAnimationForKey_("visOp");
-    if (!screenOn || !on) { noImplicit(() => { st.setOpacity_(0); win.setHidden_(true); clearNodes(ui); }); return; }
     const sc = mkAnim("CABasicAnimation", "transform.scale.y", TRANSITION_SEC, 1, "easeIn"); sc.setFromValue_(1); sc.setToValue_(0.02); sc.setFillMode_("forwards");
     const op = mkAnim("CABasicAnimation", "opacity", TRANSITION_SEC, 1, "easeIn"); op.setFromValue_(Number(st.opacity())); op.setToValue_(0); op.setFillMode_("forwards");
     st.addAnimation_forKey_(sc, "visScale"); st.addAnimation_forKey_(op, "visOp");
-    after(TRANSITION_SEC + 0.05, () => { if (tok === animToken && ui) noImplicit(() => { win.setHidden_(true); st.setOpacity_(0); clearNodes(ui); }); });
+    after(TRANSITION_SEC + 0.05, () => { if (tok === animToken && ui) hideImmediate(ui); });
     return;
   }
   const u = ensureUI(); if (!u) return;
@@ -284,13 +299,35 @@ function triggerPreview() {
   const tok = ++previewToken; previewing = true; if (cfg().artwork) sampleArtworkColors(true); render(false);
   after(PREVIEW_SEC, () => { if (tok === previewToken) { previewing = false; render(false); } });
 }
-let refreshQueued = false;
+let refreshQueued = false, pendingResample = false, refreshToken = 0, artPollToken = 0, prefToken = 0;
 function queueRefresh(resample) {
-  if (refreshQueued) return; refreshQueued = true;
-  after(0.05, () => { refreshQueued = false; if (!on) return; if (resample && cfg().artwork) sampleArtworkColors(true); render(false); });
+  pendingResample = pendingResample || !!resample;
+  if (refreshQueued) return;
+  refreshQueued = true; const tok = refreshToken;
+  after(0.05, () => {
+    if (tok !== refreshToken) return;
+    const wantResample = pendingResample; refreshQueued = false; pendingResample = false;
+    if (!on) return;
+    render(false);
+    // setArtworkImage: is the main path; fall back once after artwork has time to arrive.
+    if (wantResample && cfg().artwork) {
+      const aTok = ++artPollToken;
+      after(0.35, () => { if (on && aTok === artPollToken && cfg().artwork) { sampleArtworkColors(true); render(false); } });
+    }
+  });
+}
+function applyPrefChange() {
+  if (!on) return;
+  const p = !!pref("preview");
+  if (p !== lastPreview) { lastPreview = p; triggerPreview(); return; }
+  const c = cfg();
+  if (visible && ui && structSig(c) === lastStructSig) { noImplicit(() => ui.stage.setOpacity_(c.opacity)); return; }
+  const tok = ++prefToken;
+  after(0.2, () => { if (on && tok === prefToken) render(false); });
 }
 function teardown() {
-  animToken++; previewToken++; previewing = false; visible = false; refreshQueued = false; playingOverride = null; artKey = null; artImgRef = null;
+  animToken++; previewToken++; refreshToken++; artPollToken++; prefToken++;
+  previewing = false; visible = false; refreshQueued = false; pendingResample = false; playingOverride = null; artKey = null; artImgRef = null; lastStructSig = "";
   if (ui) {
     try {
       clearNodes(ui); ui.stage.removeAllAnimations(); ui.stage.removeFromSuperlayer();
@@ -305,16 +342,26 @@ try {
   lastPreview = !!pref("preview");
   if (C("SBMediaController")) {
     ["_mediaRemoteNowPlayingApplicationIsPlayingDidChange:", "_mediaRemoteNowPlayingInfoDidChange:", "_mediaRemoteNowPlayingApplicationDidChange:", "_nowPlayingAppDidExit:"].forEach(sel => {
-      if (C("SBMediaController").instancesRespondToSelector_(sel)) hook("SBMediaController", sel, (self, orig, ...args) => { orig(...args); if (on) queueRefresh(sel.indexOf("Info") >= 0 || sel.indexOf("ApplicationDid") >= 0); });
+      if (C("SBMediaController").instancesRespondToSelector_(sel)) hook("SBMediaController", sel, (self, orig, ...args) => {
+        orig(...args); if (!on) return;
+        if (sel === "_nowPlayingAppDidExit:") {
+          artPollToken++; artKey = null; artImgRef = null; artColors = [FALLBACK_1, FALLBACK_2]; playingOverride = null;
+          render(false); return;
+        }
+        queueRefresh(sel.indexOf("Info") >= 0 || sel.indexOf("ApplicationDid") >= 0);
+      });
     });
   } else warnOnce("media", "missing SBMediaController");
   if (C("MRUArtworkView") && C("MRUArtworkView").instancesRespondToSelector_("setArtworkImage:")) {
-    hook("MRUArtworkView", "setArtworkImage:", (self, orig, img) => { orig(img); if (on && img && cfg().artwork && sampleArtworkImage(img, false)) queueRefresh(false); });
+    hook("MRUArtworkView", "setArtworkImage:", (self, orig, img) => {
+      orig(img);
+      if (on && img && cfg().artwork) { artPollToken++; if (sampleArtworkImage(img, false)) queueRefresh(false); }
+    });
   }
-  [["SBLockScreenManager", "_setUILocked:"], ["SBBacklightController", "setBacklightState:source:animated:completion:"], ["SBLayoutStateTransitionCoordinator", "endTransitionWithError:"]].forEach(([clsN, sel]) => {
+  [["SBLockScreenManager", "_setUILocked:"], ["SBBacklightController", "_notifyObserversDidTransitionToBacklightState:source:"], ["SBLayoutStateTransitionCoordinator", "endTransitionWithError:"]].forEach(([clsN, sel]) => {
     if (C(clsN) && C(clsN).instancesRespondToSelector_(sel)) hook(clsN, sel, (self, orig, ...args) => { orig(...args); if (on) queueRefresh(false); });
   });
-  onPrefs(() => { if (!on) return; const p = !!pref("preview"); if (p !== lastPreview) { lastPreview = p; triggerPreview(); return; } render(false); });
+  onPrefs(applyPrefChange);
   onSwitch(v => { on = !!v; if (!on) teardown(); else render(false); });
   render(false); log("Waves ready v" + VERSION);
 } catch (e) { log("Waves:", String(e)); }

@@ -47,4 +47,25 @@ assert.strictEqual(ctx.shouldShow({ on: true, screenOn: true, previewing: false,
 assert.strictEqual(ctx.shouldShow({ on: true, screenOn: true, previewing: false, playing: true, locked: false, home: true, appOpen: false }), true);
 assert.strictEqual(ctx.shouldShow({ on: true, screenOn: true, previewing: false, playing: true, locked: false, home: true, appOpen: true }), false);
 
+// structSig ignores opacity so opacity sliders never trigger a layer rebuild
+const baseCfg = { style: "Wave", height: 130, strength: 1, speed: 1, glow: 0.6, opacity: 0.55, artwork: true, color1: "#38BDF8", color2: "#8B5CF6", home: false };
+assert.strictEqual(ctx.structSig(baseCfg), ctx.structSig({ ...baseCfg, opacity: 0.9 }));
+assert.notStrictEqual(ctx.structSig(baseCfg), ctx.structSig({ ...baseCfg, height: 160 }));
+
+// queueRefresh(resample) latches resample=true if already queued with resample=false
+const timers = [];
+const qCtx = {
+  cls: n => (n === "UIApplication" ? { sharedApplication: () => ({ windows: () => [] }) } : null),
+  hook: () => {}, after: (s, fn) => timers.push({ s, fn }), onPrefs: () => {}, onSwitch: () => {},
+  pref: k => (k === "artwork" ? true : undefined), log: () => {}, whenGone: () => {}, views: () => [], device: { scale: 3 }
+};
+vm.createContext(qCtx);
+vm.runInContext(src, qCtx);
+qCtx.queueRefresh(false);
+qCtx.queueRefresh(true);
+assert.strictEqual(timers.length, 1);
+timers[0].fn();
+assert.strictEqual(timers.length, 2); // delayed 0.35s artwork fallback was NOT dropped
+assert.strictEqual(timers[1].s, 0.35);
+
 console.log("waves pure logic tests passed");
