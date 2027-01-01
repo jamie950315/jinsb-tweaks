@@ -3,7 +3,7 @@
 //
 // A hook makes SpringBoard wait for this script, and the dock lays itself out while folders and apps open, so hooks there
 // disturb those animations. The only one in here runs once, when a finger is lifted. always() costs nothing.
-const VERSION = "0.1.4";
+const VERSION = "0.1.5";
 const DOCK = "SBFloatingDockController", LIBRARY_KEY = "SBAppLibraryInDockEnabled";
 const has = (obj, sel) => !!obj && !!obj.respondsToSelector_(sel);
 const ask = (obj, sel) => has(obj, sel) ? obj[sel]() : null;
@@ -37,10 +37,15 @@ hook("SBHomeGestureDockSwitcherModifier", "_updateForGestureDidEndWithEvent:", (
   } catch (e) { log("Pad Dock:", String(e)); return answer; }
 });
 
-// That answer makes iOS call presentFloatingDockIfDismissed, which does nothing while any of the dock is on screen, and after
-// a swipe some of it is. Then only the gesture holds the dock up, and it drops when the gesture is cleaned up. So once the
-// event is over, ask for the full dock directly, the way iOS does when the dock is away. Asking twice changes nothing.
+// That answer makes iOS call presentFloatingDockIfDismissed, which does nothing while any of the dock is on screen, or while
+// whoever holds the dock forbids gestures. The switcher holds it during a swipe, forbids them, and can still be there when
+// the finger is gone; then it lets go and the dock drops. So once the event is over, ask for the full dock directly.
 const SETTLE = 0.05, MODIFY = "floatingDockRootViewController:modifyProgress:interactive:completion:";
+const SWIPE = 9, OWN = 12;                                      // levels of the switcher's hold and of the dock's own
+const holder = () => ask(ui.dock, "activeAssertion");
+const level = held => has(held, "level") ? Number(held.level()) : -1;
+const open = held => !has(held, "gesturePossible") || !!held.gesturePossible();
+const move = progress => ui.dock.floatingDockRootViewController_modifyProgress_interactive_completion_(null, progress, false, null);
 let keeping = false;
 function keep() {
   if (keeping || !ui || !has(ui.dock, MODIFY)) return;
@@ -48,9 +53,17 @@ function keep() {
   after(SETTLE, () => {
     keeping = false;
     try {
-      if (!on || (has(ui.dock, "_canPresentFloatingDock") && !ui.dock._canPresentFloatingDock())) return;
-      const before = presented();
-      ui.dock.floatingDockRootViewController_modifyProgress_interactive_completion_(null, 1, false, null);
+      if (!on) return;
+      const before = presented(), held = holder();
+      // Others that forbid gestures, such as the lock screen or an app that is opening, have their reasons.
+      if (!open(held) && level(held) !== SWIPE && level(held) !== OWN) return log("Pad Dock: not kept, held by", before);
+      move(1);
+      // The dock's own hold copies that rule from the one before it. With it, a tap outside could not put the dock away.
+      const own = holder();
+      if (level(own) === OWN && !open(own)) {
+        try { own.setValue_forKey_(1, "gesturePossible"); } catch (e) { log("Pad Dock: keep", String(e)); }
+        if (!open(own)) { move(0); return log("Pad Dock: not kept, could not be put away again"); }
+      }
       log("Pad Dock: keep, before", before, "now", presented());
     } catch (e) { log("Pad Dock: keep", String(e)); }
   });
@@ -59,11 +72,11 @@ function keep() {
 // Every release gets a numbered line, and a second one that says whether the dock was still there afterwards. A dock that
 // goes away without a new line was not decided by the hook above. Heights are points above the bottom of the screen.
 let releases = 0;
-// The level says who holds the dock: 9 is the gesture, 12 is the dock's own state.
+// As shown / level of the hold / whether the hold allows gestures.
 const presented = () => {
   if (!ui || !has(ui.dock, "isFloatingDockPresented")) return "unknown";
-  const holder = ask(ui.dock, "activeAssertion");
-  return !!ui.dock.isFloatingDockPresented() + "/" + (has(holder, "level") ? Number(holder.level()) : "none");
+  const held = holder();
+  return !!ui.dock.isFloatingDockPresented() + "/" + level(held) + (open(held) ? "" : "/closed");
 };
 function report({ event, going, canceled, at, velocity, bottom, height, line, by, result }) {
   try {

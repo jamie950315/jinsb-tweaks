@@ -16,12 +16,12 @@
   {
    "id": "dev.0ruka.paddock",
    "name": "Pad Dock",
-   "version": "0.1.4",
+   "version": "0.1.5",
    "author": "Jamie",
    "description": "在 iPhone 上使用 iPad 的浮動 Dock，主畫面和 App 內都能用。提早放手也會留住 Dock。",
    "section": "Dock",
-   "file": "packages/dev.0ruka.paddock-0.1.4.json",
-   "sha256": "c862277fd3540bc4e5651a693a04f3bef6725b50f57a359d77435409eb5cae1e"
+   "file": "packages/dev.0ruka.paddock-0.1.5.json",
+   "sha256": "ef2be7309c180025b0f0eed3a0c709e0fc84e1fe361281c861250c6a559f8047"
   }
  ]
 }

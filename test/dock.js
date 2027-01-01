@@ -26,14 +26,22 @@ assert.match(logs[0], /answer by iOS OwnResponse .* height 72 needs 20 dock 100 
 assert.match(logs[1], /answer by nobody none \| going home /);
 later.slice(0, 2).forEach(f => f()); assert.match(logs[2], /dock there after 0.3s unknown, 1.2s unknown/);
 // A dock that is to stay is asked for directly, once per release, and only then.
-let asked = [];
-useDock({ respondsToSelector_: () => true, _canPresentFloatingDock: () => true, isFloatingDockPresented: () => true,
-  activeAssertion: () => null, floatingDockRootViewController_modifyProgress_interactive_completion_: (...a) => asked.push(a) });
-const settle = () => { const run = later; later = []; asked = []; run.forEach(f => f()); return asked; };
-later = []; go({ y: 780, ios: KEEP }); go({ y: 780, ios: KEEP }); assert.deepStrictEqual(settle(), [[null, 1, false, null]]);
-go({ y: 780 }); assert.strictEqual(settle().length, 1);
+let asked = [], held, writable = true;
+const hold = (level, allows) => ({ allows, respondsToSelector_: () => true, level: () => level, gesturePossible() { return this.allows; },
+  setValue_forKey_(v, k) { assert.strictEqual(k, "gesturePossible"); if (writable) this.allows = !!v; } });
+useDock({ respondsToSelector_: () => true, isFloatingDockPresented: () => true, activeAssertion: () => held,
+  floatingDockRootViewController_modifyProgress_interactive_completion_: (root, progress, interactive, done) => {
+    asked.push(progress); held = hold(12, held.allows); } });
+const settle = (level, allows) => { const run = later; later = []; asked = []; held = hold(level, allows); run.forEach(f => f()); return asked; };
+later = []; go({ y: 780, ios: KEEP }); go({ y: 780, ios: KEEP }); assert.deepStrictEqual(settle(9, true), [1]);
+go({ y: 780 }); assert.deepStrictEqual(settle(9, true), [1]);
+// The swipe's own hold is still there: the dock stays and can be put away. Any other hold that forbids it is respected.
+go({ y: 780 }); assert.deepStrictEqual(settle(9, false), [1]); assert.strictEqual(held.level(), 12); assert.strictEqual(held.allows, true);
+go({ y: 780 }); assert.deepStrictEqual(settle(12, false), [1]); assert.strictEqual(held.allows, true);
+for (const other of [6, 10, 11, 13]) { go({ y: 780 }); assert.deepStrictEqual(settle(other, false), [], String(other)); }
+writable = false; go({ y: 780 }); assert.deepStrictEqual(settle(9, false), [1, 0]); writable = true;
 for (const o of [{ y: 840 }, { y: 780, to: 4 }, { y: 780, to: 2 }, { y: 780, canceled: true }, { y: 780, ios: own }, { y: 780, to: 4, ios: KEEP }]) {
-  go(o); assert.strictEqual(settle().length, 0, JSON.stringify(o));
+  go(o); assert.deepStrictEqual(settle(9, true), [], JSON.stringify(o));
 }
 useDock(null);
 prefs.easy = false; leaves({ y: 780 }); prefs.easy = true;
