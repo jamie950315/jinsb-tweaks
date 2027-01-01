@@ -1,0 +1,20 @@
+{
+ "id": "dev.0ruka.skipbuttons",
+ "name": "SkipButtons",
+ "version": "0.1.0",
+ "author": "Jamie",
+ "description": "播放音樂時長按音量鍵切換上／下一首，短按維持原本調整音量。支援螢幕關閉與鎖定畫面，並避開截圖、關機、SOS、相機快門、響鈴、通話與鬧鐘。",
+ "section": "Useful",
+ "prefs": [
+  { "kind": "note", "title": "切歌行為" },
+  { "key": "hold", "title": "長按多久切歌（秒）", "kind": "slider", "min": 0.3, "max": 1.0, "step": 0.05, "default": 0.45 },
+  { "key": "swap", "title": "上下對調", "kind": "switch", "default": false },
+  { "key": "repeat", "title": "按住不放繼續切下一首", "kind": "switch", "default": false },
+  { "key": "haptic", "title": "震動回饋", "kind": "choice", "default": "Medium", "options": ["Off", "Light", "Medium", "Heavy"] },
+  { "kind": "note", "title": "觸發條件" },
+  { "key": "paused", "title": "暫停時也可以切歌", "kind": "switch", "default": false },
+  { "key": "screenoff", "title": "只在螢幕關著時使用", "kind": "switch", "default": false },
+  { "kind": "note", "title": "組合鍵" },
+  { "key": "both", "title": "同時按兩顆音量鍵播放／暫停", "kind": "switch", "default": false }
+ ]
+}
