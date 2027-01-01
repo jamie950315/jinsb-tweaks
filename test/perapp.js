@@ -74,4 +74,76 @@ assert.deepStrictEqual(
 );
 assert.strictEqual(ctx.hudSpec({ awake: false, lock: null, volume: null }), null);
 
+// 1. Volume only set on enter or own pref change, never overwritten by unrelated events
+let vs = null;
+let vr = ctx.decideVolume(vs, { bundle: "A", prefPct: 40, cur: 0.7, locked: false, reason: "enter" });
+assert.strictEqual(vr.write, 0.4); vs = vr.state;
+// User adjusts volume inside A to 0.55; charging/unlock/unrelated pref event must not overwrite
+vr = ctx.decideVolume(vs, { bundle: "A", prefPct: 40, cur: 0.55, locked: false, reason: "event" });
+assert.strictEqual(vr.write, null); vs = vr.state;
+vr = ctx.decideVolume(vs, { bundle: "A", prefPct: 40, cur: 0.55, locked: false, reason: "pref" });
+assert.strictEqual(vr.write, null); vs = vr.state;
+// Editing A's own volume pref to 30% applies it and preserves user's 0.55 as return baseline
+vr = ctx.decideVolume(vs, { bundle: "A", prefPct: 30, cur: 0.55, locked: false, reason: "pref" });
+assert.strictEqual(vr.write, 0.3); assert.strictEqual(vr.state.saved, 0.55); vs = vr.state;
+
+// 2. Lock keeps volume across lock/unlock; switchOff while locked never raises volume
+vr = ctx.decideVolume(vs, { bundle: "A", prefPct: 30, cur: 0.3, locked: true, reason: "lock" });
+assert.strictEqual(vr.write, null); assert.strictEqual(vr.state.bundle, "A");
+vr = ctx.decideVolume(vr.state, { bundle: "A", prefPct: 30, cur: 0.3, locked: false, reason: "event" });
+assert.strictEqual(vr.write, null);
+// switchOff while locked would raise 0.3 -> 0.55: blocked!
+vr = ctx.decideVolume(vs, { bundle: "A", prefPct: 30, cur: 0.3, locked: true, reason: "switchOff" });
+assert.strictEqual(vr.write, null); assert.strictEqual(vr.state, null);
+// switchOff while locked lowering 0.8 -> 0.55: allowed!
+vr = ctx.decideVolume({ bundle: "A", saved: 0.55, applied: 0.8, prefPct: 80 }, { bundle: "A", prefPct: 80, cur: 0.8, locked: true, reason: "switchOff" });
+assert.strictEqual(vr.write, 0.55);
+// Leaving to Home after unlock restores saved baseline (0.55) when volume was not changed
+vr = ctx.decideVolume(vs, { bundle: null, prefPct: null, cur: 0.3, locked: false, reason: "enter" });
+assert.strictEqual(vr.write, 0.55); assert.strictEqual(vr.state, null);
+
+// 3. Direct A -> B volume transition preserves user-changed volume from A as return baseline
+let ab = ctx.decideVolume(null, { bundle: "A", prefPct: 40, cur: 0.7, locked: false, reason: "enter" });
+assert.strictEqual(ab.write, 0.4);
+// User changes volume inside A to 0.55, then goes straight to B (20%)
+ab = ctx.decideVolume(ab.state, { bundle: "B", prefPct: 20, cur: 0.55, locked: false, reason: "enter" });
+assert.strictEqual(ab.write, 0.2); assert.strictEqual(ab.state.saved, 0.55);
+// Leaving B to Home restores 0.55 (NOT 0.7)
+ab = ctx.decideVolume(ab.state, { bundle: null, prefPct: null, cur: 0.2, locked: false, reason: "enter" });
+assert.strictEqual(ab.write, 0.55);
+// If user did NOT change volume inside A, A -> B -> Home restores original 0.7
+let ab2 = ctx.decideVolume(null, { bundle: "A", prefPct: 40, cur: 0.7, locked: false, reason: "enter" });
+ab2 = ctx.decideVolume(ab2.state, { bundle: "B", prefPct: 20, cur: 0.4, locked: false, reason: "enter" });
+assert.strictEqual(ab2.state.saved, 0.7);
+ab2 = ctx.decideVolume(ab2.state, { bundle: null, prefPct: null, cur: 0.2, locked: false, reason: "enter" });
+assert.strictEqual(ab2.write, 0.7);
+
+// 4. Rotation lock CC override persists for the entire visit (across lock/unlock, charging, prefs) and stays on exit
+let ls = { override: null, userOverrode: false };
+let lr = ctx.decideLock(ls, { mode: "portrait", curLocked: false, curOri: 0, locked: false, reason: "enter" });
+assert.deepStrictEqual(JSON.parse(JSON.stringify(lr.action)), { type: "lock", ori: 1 }); ls = lr.state;
+// User toggles rotation lock in Control Center inside the app
+lr = ctx.decideLock(ls, { reason: "userChange" });
+assert.strictEqual(lr.action, null); assert.strictEqual(lr.state.userOverrode, true); assert.strictEqual(lr.state.override, null); ls = lr.state;
+// Subsequent charging/pref events must NOT re-apply portrait rule
+lr = ctx.decideLock(ls, { mode: "portrait", curLocked: false, curOri: 0, locked: false, reason: "event" });
+assert.strictEqual(lr.action, null); ls = lr.state;
+lr = ctx.decideLock(ls, { mode: "portrait", curLocked: false, curOri: 0, locked: false, reason: "pref" });
+assert.strictEqual(lr.action, null); ls = lr.state;
+// Lock and unlock while still in the same app must preserve userOverrode and NOT re-apply rule
+lr = ctx.decideLock(ls, { mode: "portrait", curLocked: false, curOri: 0, locked: true, reason: "lock" });
+assert.strictEqual(lr.action, null); assert.strictEqual(lr.state.userOverrode, true); ls = lr.state;
+lr = ctx.decideLock(ls, { mode: "portrait", curLocked: false, curOri: 0, locked: false, reason: "event" });
+assert.strictEqual(lr.action, null); ls = lr.state;
+// Leaving app does not restore old state (user's choice stays)
+lr = ctx.decideLock(ls, { mode: null, curLocked: false, curOri: 0, locked: false, reason: "enter" });
+assert.strictEqual(lr.action, null);
+
+// 5. Catalog reload fires once per unseen bundle id
+const ids = new Set(["com.apple.Maps"]);
+assert.strictEqual(ctx.shouldReloadCatalog("com.example.NewApp", ids, null), true);
+assert.strictEqual(ctx.shouldReloadCatalog("com.example.NewApp", ids, "com.example.NewApp"), false);
+assert.strictEqual(ctx.shouldReloadCatalog("com.apple.Maps", ids, null), false);
+assert.strictEqual(ctx.shouldReloadCatalog(null, ids, null), false);
+
 console.log("perapp tests passed");

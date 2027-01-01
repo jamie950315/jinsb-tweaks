@@ -8,7 +8,7 @@ const clamp = (v, lo, hi, fb) => { const n = Number(v); return Number.isFinite(n
 const warned = new Set();
 const warnOnce = (k, msg) => { if (!warned.has(k)) { warned.add(k); log(TAG, msg); } };
 
-// ---- Pure parsing, matching, and HUD helpers (tested in test/perapp.js) ----
+// ---- Pure parsing, matching, state decisions, and HUD helpers (tested in test/perapp.js) ----
 function splitList(text) { return String(text || "").split(/[,，、]/).map(s => s.trim()).filter(Boolean); }
 function parseAppList(text) {
   const seen = new Set(), out = [];
@@ -70,7 +70,58 @@ function hudSpec(a) {
   }
   return parts.length ? { symbol, color, text: parts.join(" · ") } : null;
 }
-function shouldKeepAwake(isAwakeApp, chargingOnly, charging, timedOut, locked) { return !!isAwakeApp && !locked && !timedOut && (!chargingOnly || !!charging); }
+function shouldKeepAwake(isAwakeApp, chargingOnly, charging, timedOut, locked) {
+  return !!isAwakeApp && !locked && !timedOut && (!chargingOnly || !!charging);
+}
+function decideVolume(state, input) {
+  const { bundle, prefPct, cur, locked, reason } = input;
+  const tol = input.tol === undefined ? VOL_TOL : input.tol;
+  const unchanged = () => state && cur !== null && cur !== undefined && Math.abs(cur - state.applied) <= tol;
+  if (reason === "lock") return { state, write: null }; // Keep volume across lock/unlock in the same app.
+  if (locked) {
+    if (reason === "switchOff" || reason === "error") {
+      // Never raise volume while the phone is locked.
+      return { state: null, write: unchanged() && state.saved <= cur ? state.saved : null };
+    }
+    return { state, write: null };
+  }
+  if (reason === "switchOff" || reason === "error" || !bundle || prefPct === null || prefPct === undefined) {
+    return { state: null, write: unchanged() ? state.saved : null };
+  }
+  if (cur === null || cur === undefined) return { state, write: null };
+  const target = clamp(prefPct / 100, 0, 1, 0);
+  if (state && state.bundle === bundle) {
+    if (state.prefPct === prefPct) return { state, write: null }; // Do not overwrite user volume on unrelated events.
+    const saved = unchanged() ? state.saved : cur;
+    return { state: { bundle, saved, applied: target, prefPct }, write: Math.abs(cur - target) > tol ? target : null };
+  }
+  // Entering a new app: if user changed volume inside previous app A, keep that value as the return baseline.
+  const saved = state ? (unchanged() ? state.saved : cur) : cur;
+  return { state: { bundle, saved, applied: target, prefPct }, write: Math.abs(cur - target) > tol ? target : null };
+}
+function decideLock(state, input) {
+  const cur = state || { override: null, userOverrode: false };
+  const { mode, curLocked, curOri, locked, reason } = input;
+  const restoreAction = () => cur.override
+    ? (cur.override.savedLocked ? { type: "lock", ori: cur.override.savedOrientation || 1 } : { type: "unlock" })
+    : null;
+  if (reason === "userChange") return { state: { override: null, userOverrode: true }, action: null };
+  if (reason === "switchOff" || reason === "error") return { state: { override: null, userOverrode: false }, action: restoreAction() };
+  if (reason === "lock" || locked) return { state: { override: null, userOverrode: cur.userOverrode }, action: restoreAction() };
+  if (!mode) return { state: { override: null, userOverrode: cur.userOverrode }, action: restoreAction() };
+  if (cur.userOverrode) return { state: cur, action: null };
+  const wantLocked = mode === "portrait";
+  if (wantLocked ? (!!curLocked && Number(curOri) === 1) : !curLocked) {
+    return { state: { override: cur.override ? { mode, savedLocked: cur.override.savedLocked, savedOrientation: cur.override.savedOrientation } : null, userOverrode: false }, action: null };
+  }
+  const override = cur.override
+    ? { mode, savedLocked: cur.override.savedLocked, savedOrientation: cur.override.savedOrientation }
+    : { mode, savedLocked: !!curLocked, savedOrientation: Number(curOri) || 1 };
+  return { state: { override, userOverrode: false }, action: wantLocked ? { type: "lock", ori: 1 } : { type: "unlock" } };
+}
+function shouldReloadCatalog(bundle, catalogIds, retriedBundle) {
+  return !!bundle && !catalogIds.has(bundle) && retriedBundle !== bundle;
+}
 
 // ---- Runtime ----
 const cfg = () => ({
@@ -79,9 +130,10 @@ const cfg = () => ({
   charging: !!pref("charging"), minutes: clamp(pref("minutes"), 0, 120, 0), hud: pref("hud") !== false,
 });
 let on = true, rules = { awake: new Set(), portrait: new Set(), landscape: new Set(), volumes: new Map(), unmatched: [] };
-let appCatalog = [], catalogReady = false, rulesDirty = true, frontBundle = null;
+let appCatalog = [], catalogIds = new Set(), catalogReady = false, retriedBundle = null, rulesDirty = true, frontBundle = null;
 let awakeAssertion = null, awakeTimerTok = 0, awakeTimedOut = false, awakeLimitMin = 0;
-let lockOverride = null, applyingLock = false, volOverride = null, hudObj = null, hudTok = 0;
+let lockState = { override: null, userOverrode: false }, applyingLock = false;
+let volState = null, hudObj = null, hudTok = 0;
 let lockMgr = null, idleCoord = null, appObj = null, orientMgr = null, chargeCtrl = null, volCtrl = null;
 const colorCache = new Map();
 function color(key, r, g, b, a) {
@@ -113,7 +165,7 @@ function writeVolume(v) {
   vc.setVolume_forCategory_(clamp(v, 0, 1, 0), "Audio/Video"); return true;
 }
 function loadCatalog() {
-  const out = [], ac = cls("SBApplicationController");
+  const out = [], ids = new Set(), ac = cls("SBApplicationController");
   const inst = has(ac, "sharedInstanceIfExists") ? ac.sharedInstanceIfExists() : (has(ac, "sharedInstance") ? ac.sharedInstance() : null);
   const all = has(inst, "allApplications") ? inst.allApplications() : null;
   if (all && all.length) for (let i = 0; i < all.length; i++) {
@@ -121,9 +173,10 @@ function loadCatalog() {
     if (!id) continue;
     const nm = has(a, "displayName") ? String(a.displayName() || "").trim() : "";
     const info = has(a, "info") ? a.info() : null;
+    ids.add(id);
     out.push({ id, idLower: id.toLowerCase(), nameLower: nm.toLowerCase(), hidden: !!(info && has(info, "hasHiddenTag") && info.hasHiddenTag()) });
   }
-  appCatalog = out; catalogReady = out.length > 0;
+  appCatalog = out; catalogIds = ids; catalogReady = out.length > 0;
 }
 function refreshRules(forceCatalog) {
   const c = cfg();
@@ -155,47 +208,42 @@ function acquireAwake(minutes) {
   if (!a) return false;
   awakeAssertion = a; armAwakeTimer(minutes); return true;
 }
-function restoreLock() {
-  if (!lockOverride) return;
-  const s = lockOverride; lockOverride = null;
+function execLockAction(action) {
+  if (!action) return;
   const mgr = getOrientMgr(); if (!mgr) return;
   applyingLock = true;
-  try { if (s.savedLocked) { if (has(mgr, "lock:")) mgr.lock_(s.savedOrientation || 1); } else if (has(mgr, "unlock")) mgr.unlock(); }
-  catch (e) { warnOnce("lock-res", String(e)); } finally { applyingLock = false; }
+  try { if (action.type === "lock") { if (has(mgr, "lock:")) mgr.lock_(action.ori || 1); } else if (has(mgr, "unlock")) mgr.unlock(); }
+  catch (e) { warnOnce("lock-act", String(e)); } finally { applyingLock = false; }
 }
-function applyLockMode(mode) {
+function applyLockDecision(mode, locked, reason) {
   const mgr = getOrientMgr();
-  if (!mgr || !has(mgr, "isUserLocked")) { warnOnce("orient-api", "SBOrientationLockManager unavailable"); return false; }
-  const curLocked = !!mgr.isUserLocked(), curOri = has(mgr, "userLockOrientation") ? Number(mgr.userLockOrientation()) || 1 : 1;
-  if (!mode) { restoreLock(); return false; }
-  const wantLocked = mode === "portrait";
-  if (wantLocked ? (curLocked && curOri === 1) : !curLocked) {
-    if (lockOverride && lockOverride.mode !== mode) lockOverride.mode = mode;
-    return false;
-  }
-  if (!lockOverride) lockOverride = { mode, savedLocked: curLocked, savedOrientation: curOri };
-  else lockOverride.mode = mode;
-  applyingLock = true;
-  try { if (wantLocked) mgr.lock_(1); else mgr.unlock(); return true; }
-  catch (e) { warnOnce("lock-set", String(e)); lockOverride = null; return false; } finally { applyingLock = false; }
+  if (!mgr || !has(mgr, "isUserLocked")) { if (mode) warnOnce("orient-api", "SBOrientationLockManager unavailable"); return; }
+  const d = decideLock(lockState, { mode, curLocked: !!mgr.isUserLocked(), curOri: has(mgr, "userLockOrientation") ? Number(mgr.userLockOrientation()) || 1 : 1, locked, reason });
+  lockState = d.state; execLockAction(d.action);
 }
-function restoreVolume() {
-  if (!volOverride) return;
-  const s = volOverride; volOverride = null;
-  try { const cur = readVolume(); if (cur !== null && Math.abs(cur - s.applied) <= VOL_TOL) writeVolume(s.saved); }
-  catch (e) { warnOnce("vol-res", String(e)); }
+function restoreLock(reason) {
+  const d = decideLock(lockState, { mode: null, curLocked: false, curOri: 1, locked: isLocked(), reason: reason || "switchOff" });
+  lockState = d.state; execLockAction(d.action);
 }
-function applyVolume(pct) {
-  if (pct === null || pct === undefined) { restoreVolume(); return false; }
-  const target = clamp(pct / 100, 0, 1, 0);
+function applyVolumeDecision(bundle, prefPct, locked, reason) {
   try {
-    const cur = readVolume(); if (cur === null) { warnOnce("vol-api", "media volume unavailable"); return false; }
-    if (!volOverride) volOverride = { saved: cur, applied: target }; else volOverride.applied = target;
-    if (Math.abs(cur - target) > VOL_TOL) { writeVolume(target); return true; }
-    return false;
-  } catch (e) { warnOnce("vol-set", String(e)); volOverride = null; return false; }
+    const needCur = !!(volState || (prefPct !== null && prefPct !== undefined && !locked));
+    const cur = needCur ? readVolume() : null;
+    if (prefPct !== null && prefPct !== undefined && !locked && cur === null) { warnOnce("vol-api", "media volume unavailable"); return; }
+    const d = decideVolume(volState, { bundle, prefPct, cur, locked, reason });
+    volState = d.state; if (d.write !== null) writeVolume(d.write);
+  } catch (e) { warnOnce("vol-set", String(e)); volState = null; }
 }
-function releaseAll() { releaseAwake(); restoreLock(); restoreVolume(); hideHud(); }
+function restoreVolume(reason) {
+  if (!volState) return;
+  applyVolumeDecision(null, null, isLocked(), reason || "switchOff");
+}
+function releaseAll(reason) {
+  const r = reason || "switchOff";
+  for (const fn of [() => releaseAwake(), () => restoreLock(r), () => restoreVolume(r), () => hideHud()]) {
+    try { fn(); } catch (e) { warnOnce("release", String(e)); }
+  }
+}
 
 // ---- Pass-through HUD pill below Dynamic Island ----
 function findScene() {
@@ -279,24 +327,33 @@ function readFrontBundle(ctx) {
   const app = appEnt && has(appEnt, "application") ? appEnt.application() : null;
   return app && has(app, "bundleIdentifier") ? String(app.bundleIdentifier() || "") : null;
 }
-function evaluate(showBanner) {
+function evaluate(showBanner, reason) {
   try {
-    if (!on) return releaseAll();
+    if (!on) return releaseAll("switchOff");
     const c = rulesDirty ? refreshRules(false) : cfg(), locked = isLocked();
-    if (locked || !frontBundle) return releaseAll();
+    if (shouldReloadCatalog(frontBundle, catalogIds, retriedBundle)) { retriedBundle = frontBundle; refreshRules(true); }
+    if (locked) {
+      releaseAwake(); restoreLock("lock"); hideHud();
+      return; // Keep volume across lock/unlock; never raise while locked.
+    }
+    if (!frontBundle) return releaseAll("event");
     const id = frontBundle, awakeRule = rules.awake.has(id);
     const lockMode = rules.portrait.has(id) ? "portrait" : (rules.landscape.has(id) ? "landscape" : null);
     const volPct = rules.volumes.has(id) ? rules.volumes.get(id) : null;
     const wantAwake = shouldKeepAwake(awakeRule, c.charging, isCharging(), awakeTimedOut, locked);
     if (wantAwake) acquireAwake(c.minutes); else releaseAwake();
-    if (lockMode) applyLockMode(lockMode); else restoreLock();
-    if (volPct !== null) applyVolume(volPct); else restoreVolume();
-    if (showBanner && c.hud) { const spec = hudSpec({ awake: wantAwake, lock: lockMode, volume: volPct }); if (spec) showHud(spec); }
-  } catch (e) { warnOnce("eval", String(e)); releaseAll(); }
+    applyLockDecision(lockMode, locked, reason || "event");
+    applyVolumeDecision(id, volPct, locked, reason || "event");
+    if (showBanner && c.hud) {
+      const spec = hudSpec({ awake: wantAwake, lock: lockState.userOverrode ? null : lockMode, volume: volPct });
+      if (spec) showHud(spec);
+    }
+  } catch (e) { warnOnce("eval", String(e)); releaseAll("error"); }
 }
 function onFrontChanged(bundle) {
   if (bundle === frontBundle) return;
-  frontBundle = bundle || null; awakeTimedOut = false; evaluate(true);
+  frontBundle = bundle || null; awakeTimedOut = false; lockState.userOverrode = false;
+  evaluate(true, "enter");
 }
 if (typeof cls === "function" && cls("UIApplication")) {
   if (classHas("SBLayoutStateTransitionCoordinator", "endTransitionWithError:")) {
@@ -308,11 +365,11 @@ if (typeof cls === "function" && cls("UIApplication")) {
       return r;
     });
   } else warnOnce("hook-trans", "SBLayoutStateTransitionCoordinator endTransitionWithError: unavailable");
-  if (classHas("SBLockScreenManager", "_setUILocked:")) hook("SBLockScreenManager", "_setUILocked:", (self, orig, v) => { orig(v); if (on) after(0.02, () => evaluate(false)); });
-  if (classHas("SBOrientationLockManager", "lock:")) hook("SBOrientationLockManager", "lock:", (self, orig, ori) => { if (on && !applyingLock && lockOverride) lockOverride = null; return orig(ori); });
-  if (classHas("SBOrientationLockManager", "unlock")) hook("SBOrientationLockManager", "unlock", (self, orig) => { if (on && !applyingLock && lockOverride) lockOverride = null; return orig(); });
-  if (classHas("SBChargingController", "connectedDevicesDidChange:")) hook("SBChargingController", "connectedDevicesDidChange:", (self, orig, d) => { orig(d); if (on && frontBundle) after(0.05, () => evaluate(false)); });
-  onPrefs(() => { rulesDirty = true; awakeTimedOut = false; if (on) { refreshRules(true); evaluate(false); } });
-  onSwitch(v => { on = !!v; if (!on) return releaseAll(); rulesDirty = true; awakeTimedOut = false; refreshRules(true); evaluate(false); });
+  if (classHas("SBLockScreenManager", "_setUILocked:")) hook("SBLockScreenManager", "_setUILocked:", (self, orig, v) => { orig(v); if (on) after(0.02, () => evaluate(false, v ? "lock" : "event")); });
+  if (classHas("SBOrientationLockManager", "lock:")) hook("SBOrientationLockManager", "lock:", (self, orig, ori) => { if (on && !applyingLock && frontBundle) lockState = decideLock(lockState, { reason: "userChange" }).state; return orig(ori); });
+  if (classHas("SBOrientationLockManager", "unlock")) hook("SBOrientationLockManager", "unlock", (self, orig) => { if (on && !applyingLock && frontBundle) lockState = decideLock(lockState, { reason: "userChange" }).state; return orig(); });
+  if (classHas("SBChargingController", "connectedDevicesDidChange:")) hook("SBChargingController", "connectedDevicesDidChange:", (self, orig, d) => { orig(d); if (on && frontBundle) after(0.05, () => evaluate(false, "event")); });
+  onPrefs(() => { rulesDirty = true; awakeTimedOut = false; retriedBundle = null; if (on) { refreshRules(true); evaluate(false, "pref"); } });
+  onSwitch(v => { on = !!v; if (!on) return releaseAll("switchOff"); rulesDirty = true; awakeTimedOut = false; retriedBundle = null; lockState.userOverrode = false; refreshRules(true); evaluate(false, "enter"); });
   refreshRules(false); log("PerApp ready v" + VERSION);
 }
