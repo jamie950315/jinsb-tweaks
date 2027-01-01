@@ -1,0 +1,22 @@
+{
+  "id": "dev.0ruka.crt",
+  "name": "CRT",
+  "version": "0.1.0",
+  "author": "Jamie",
+  "description": "解鎖螢幕時播放老電視開機般的 CRT、虹膜、布幕、百葉窗或雜訊轉場特效（致敬 TVLock）。所有動畫皆交由系統渲染，不殘留畫面且觸控完全穿透。",
+  "section": "Fun",
+  "prefs": [
+    { "kind": "note", "title": "動畫樣式與速度" },
+    { "key": "style", "title": "轉場風格", "kind": "choice", "default": "TV", "options": ["TV", "Iris", "Curtain", "Blinds", "Glitch"] },
+    { "key": "seconds", "title": "動畫秒數", "kind": "slider", "min": 0.3, "max": 2.0, "step": 0.1, "default": 0.7 },
+    { "kind": "note", "title": "外觀細節" },
+    { "key": "color", "title": "光線與閃光色碼", "kind": "text", "default": "#DFF6FF" },
+    { "key": "backdrop", "title": "遮罩底色（Curtain 預設為暗紅）", "kind": "text", "default": "#000000" },
+    { "key": "scanlines", "title": "掃描線強度（%）", "kind": "slider", "min": 0, "max": 100, "step": 5, "default": 40 },
+    { "key": "flash", "title": "閃光強度（%）", "kind": "slider", "min": 0, "max": 100, "step": 5, "default": 60 },
+    { "kind": "note", "title": "觸發時機與預覽" },
+    { "key": "unlock", "title": "解鎖時播放", "kind": "switch", "default": true },
+    { "key": "wake", "title": "喚醒螢幕時也播放", "kind": "switch", "default": false },
+    { "key": "preview", "title": "切換以預覽一次效果", "kind": "switch", "default": false }
+  ]
+}
