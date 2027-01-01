@@ -1,0 +1,15 @@
+{
+ "id": "dev.0ruka.gravity",
+ "name": "Gravity",
+ "version": "0.1.0",
+ "author": "Jamie",
+ "description": "致敬經典 Gravitation：在主畫面兩指點兩下，讓圖示鬆脫掉落、互相碰撞堆疊，並隨手機傾斜滾動，再點兩下或到時間限制就會飛回原位。",
+ "section": "Fun",
+ "prefs": [
+  { "key": "tilt", "title": "跟隨手機傾斜", "kind": "switch", "default": true },
+  { "key": "bounce", "title": "彈性（%）", "kind": "slider", "min": 0, "max": 80, "step": 5, "default": 45 },
+  { "key": "strength", "title": "重力強度（%）", "kind": "slider", "min": 30, "max": 200, "step": 10, "default": 100 },
+  { "key": "limit", "title": "時間限制（秒）", "kind": "slider", "min": 5, "max": 60, "step": 5, "default": 20 },
+  { "kind": "note", "title": "在主畫面用兩指點兩下開始，再點兩下（或等待時間限制）讓圖示飛回原位。" }
+ ]
+}
