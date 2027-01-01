@@ -11,6 +11,6 @@ for d in sorted((root / "source/tweaks").iterdir()):
     (root / name).write_bytes(data)
     entries.append({**{k: p[k] for k in ("id", "name", "version", "author", "description", "section", "app") if k in p},
                     "file": name, "sha256": hashlib.sha256(data).hexdigest()})
-repo = {"name": "Jamie tweaks", "description": "App 擋廣告 tweak", "packages": entries}
+repo = {"name": "Jamie tweaks", "description": "擋廣告和好玩的 iOS 27 tweak", "packages": entries}
 (root / "repo.json").write_text(json.dumps(repo, ensure_ascii=False, indent=1), "utf-8")
 print(*[e["file"] for e in entries], sep="\n")
