@@ -1,0 +1,318 @@
+// Chroma for jinsb, iOS 27: adjustable rainbow screen edge glow and home bar.
+// Homage to Edge and ChromaHomeBarX. All motion runs on the render server via Core Animation
+// (low preferredFrameRateRange, zero repeating timers, hooks defer heavy work via one-shot after).
+const VERSION = "0.1.0";
+const FPS_RANGE = [10, 20, 15], REPEAT_FOREVER = 1e9, WINDOW_LEVEL = 100000000, BAR_TAG = 0x43485201;
+const EDGE_ANIM = "chroma.edge", BAR_ANIM = "chroma.bar", DEFAULT_COLORS = "#00E5FF,#7C4DFF,#FF4081";
+const PILL_CLASSES = ["MTLumaDodgePillView", "MTStaticColorPillView", "CSAlwaysOnHomeAffordancePillView"];
+const STYLES = ["Rainbow", "Sunset", "Ocean", "Neon", "Custom"];
+const PALETTES = {
+  Rainbow: { hues: [0, 1/6, 2/6, 3/6, 4/6, 5/6], b: 1.0 },
+  Sunset:  { hues: [18/360, 44/360, 355/360, 326/360, 286/360, 340/360], b: 1.0 },
+  Ocean:   { hues: [212/360, 194/360, 176/360, 156/360, 202/360, 232/360], b: 0.96 },
+  Neon:    { hues: [312/360, 186/360, 128/360, 276/360, 342/360, 52/360], b: 1.0 },
+};
+
+const clamp = (v, lo, hi, fb) => { const n = Number(v); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : fb; };
+const has = (o, sel) => !!o && !!o.respondsToSelector_(sel);
+const same = (a, b) => !!a && !!b && !!a.isEqual_(b);
+const classHas = (name, sel) => { const c = cls(name); return !!c && !!c.instancesRespondToSelector_(sel); };
+const isPillClass = name => PILL_CLASSES.indexOf(name) >= 0;
+const warned = new Set();
+const warnOnce = (k, msg) => { if (!warned.has(k)) { warned.add(k); log("Chroma:", msg); } };
+const cycleDuration = speed => (speed > 0 ? 32 / speed : 0);
+const concentricRadius = (screenR, inset) => Math.max(0, (Number(screenR) || 0) - Math.max(0, Number(inset) || 0));
+
+function parseHexColors(text) {
+  const parts = String(text || "").split(","), out = [];
+  for (let i = 0; i < parts.length; i++) {
+    let s = parts[i].trim().replace(/^#/, "");
+    if (/^[0-9a-fA-F]{3}$/.test(s)) s = s[0] + s[0] + s[1] + s[1] + s[2] + s[2];
+    if (!/^[0-9a-fA-F]{6}$/.test(s)) continue;
+    const n = parseInt(s, 16);
+    out.push([((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255]);
+  }
+  return out;
+}
+
+const cfg = () => {
+  const style = STYLES.indexOf(String(pref("style"))) >= 0 ? String(pref("style")) : "Rainbow";
+  return {
+    edge: pref("edge") !== false,
+    width: clamp(pref("width"), 1, 6, 2),
+    opacity: clamp(pref("opacity"), 20, 100, 100) / 100,
+    inset: clamp(pref("inset"), 0, 6, 0),
+    glow: clamp(pref("glow"), 0, 20, 0),
+    speed: clamp(pref("speed"), 0, 10, 4),
+    reverse: !!pref("reverse"),
+    style,
+    colors: String(pref("colors") || DEFAULT_COLORS),
+    vivid: clamp(pref("vivid"), 30, 100, 90) / 100,
+    bar: pref("bar") !== false,
+    barspeed: clamp(pref("barspeed"), 0, 10, 4),
+  };
+};
+
+// Bounded cache keeping UIColor objects alive alongside their CGColor proxies (performSelector: avoids raw JSPtr).
+// On device the autorelease pool drains between cross-process calls, so UIColor must stay referenced here.
+const colorCache = new Map(), MAX_COLORS = 128;
+function cachedColor(key, make) {
+  let e = colorCache.get(key);
+  if (e) return e;
+  if (colorCache.size >= MAX_COLORS) colorCache.delete(colorCache.keys().next().value);
+  const ui = make(), cg = ui.performSelector_("CGColor");
+  e = { ui, cg }; colorCache.set(key, e);
+  return e;
+}
+const whiteCG = () => cachedColor("white", () => cls("UIColor").whiteColor()).cg;
+const hsbCG = (h, s, b) => cachedColor("hsb:" + h.toFixed(4) + ":" + s.toFixed(2) + ":" + b.toFixed(2),
+  () => cls("UIColor").colorWithHue_saturation_brightness_alpha_(h, s, b, 1)).cg;
+const rgbCG = ([r, g, b]) => cachedColor("rgb:" + r.toFixed(3) + ":" + g.toFixed(3) + ":" + b.toFixed(3),
+  () => cls("UIColor").colorWithRed_green_blue_alpha_(r, g, b, 1)).cg;
+
+function paletteColors(c, cycles) {
+  const out = [];
+  if (c.style === "Custom") {
+    let list = parseHexColors(c.colors);
+    if (!list.length) list = parseHexColors(DEFAULT_COLORS);
+    const cgs = list.map(rgbCG);
+    if (cgs.length === 1) return { colors: [cgs[0], cgs[0]], solid: true };
+    for (let k = 0; k < (cycles || 1); k++) for (let i = 0; i < cgs.length; i++) out.push(cgs[i]);
+    out.push(cgs[0]);
+    return { colors: out, solid: false };
+  }
+  const p = PALETTES[c.style] || PALETTES.Rainbow;
+  for (let k = 0; k < (cycles || 1); k++) for (let i = 0; i < p.hues.length; i++) out.push(hsbCG(p.hues[i], c.vivid, p.b));
+  out.push(hsbCG(p.hues[0], c.vivid, p.b));
+  return { colors: out, solid: false };
+}
+
+function makeAnim(keyPath, from, to, duration) {
+  const a = cls("CABasicAnimation").animationWithKeyPath_(keyPath);
+  a.setFromValue_(from); a.setToValue_(to);
+  a.setDuration_(duration); a.setRepeatCount_(REPEAT_FOREVER);
+  a.setRemovedOnCompletion_(false);
+  const tf = cls("CAMediaTimingFunction");
+  if (tf) a.setTimingFunction_(tf.functionWithName_("linear"));
+  if (has(a, "setPreferredFrameRateRange:")) a.setPreferredFrameRateRange_(FPS_RANGE);
+  return a;
+}
+function noImplicit(fn) {
+  const CAT = cls("CATransaction");
+  CAT.begin(); CAT.setDisableActions_(true);
+  try { fn(); } finally { CAT.commit(); }
+}
+
+// ---- Home bar pills ----
+let pills = [], pending = [], flushScheduled = false, on = true;
+
+function findBarHost(pill) {
+  const subs = pill.subviews();
+  if (!subs) return null;
+  for (let i = 0; i < subs.length; i++) if (Number(subs[i].tag()) === BAR_TAG) return subs[i];
+  return null;
+}
+function suppressPillLook(pill, entry) {
+  if (entry.saved) return;
+  const layer = pill.layer(), hostLayer = entry.host ? entry.host.layer() : null, saved = [];
+  const subs = layer ? layer.sublayers() : null;
+  if (subs) for (let i = 0; i < subs.length; i++) {
+    const l = subs[i];
+    if (same(l, hostLayer)) continue;
+    saved.push({ layer: l, opacity: Number(l.opacity()) });
+    l.setOpacity_(0);
+  }
+  entry.origEnabled = has(layer, "isEnabled") && has(layer, "setEnabled:") ? !!layer.isEnabled() : null;
+  if (entry.origEnabled === true) layer.setEnabled_(false);
+  entry.saved = saved;
+}
+function restorePillLook(entry) {
+  if (!entry.saved) return;
+  noImplicit(() => {
+    for (let i = 0; i < entry.saved.length; i++) try { entry.saved[i].layer.setOpacity_(entry.saved[i].opacity); } catch (_) {}
+    try { const l = entry.view.layer(); if (entry.origEnabled !== null && has(l, "setEnabled:")) l.setEnabled_(entry.origEnabled); } catch (_) {}
+  });
+  entry.saved = null;
+}
+function styleBarEntry(entry, c, pal) {
+  const b = entry.view.bounds(), w = Math.max(Number(b[2]) || 0, 120), h = Math.max(Number(b[3]) || 0, 5), cycleW = w * 3;
+  noImplicit(() => {
+    entry.host.setFrame_([0, 0, b[2] || w, b[3] || h]);
+    const hl = entry.host.layer();
+    hl.setOpacity_(1); hl.setCornerRadius_(h / 2); hl.setCornerCurve_("continuous"); hl.setMasksToBounds_(true);
+    entry.grad.setFrame_([0, 0, cycleW * 2, b[3] || h]);
+    entry.grad.setColors_(pal.colors);
+    entry.grad.setStartPoint_([0, 0.5]); entry.grad.setEndPoint_([1, 0.5]);
+    entry.grad.removeAnimationForKey_(BAR_ANIM);
+    if (!pal.solid && c.barspeed > 0) entry.grad.addAnimation_forKey_(makeAnim("transform.translation.x", 0, -cycleW, cycleDuration(c.barspeed)), BAR_ANIM);
+  });
+}
+function attachPill(pill, c, pal) {
+  if (!pill || !has(pill, "layer") || !has(pill, "bounds")) return;
+  try {
+    let entry = null;
+    for (let i = 0; i < pills.length; i++) if (same(pills[i].view, pill)) { entry = pills[i]; break; }
+    if (!entry) {
+      let host = findBarHost(pill), grad = null;
+      if (!host) {
+        host = cls("UIView").alloc().initWithFrame_(pill.bounds());
+        host.setTag_(BAR_TAG); host.setUserInteractionEnabled_(false);
+        host.setAutoresizingMask_(18); host.setClipsToBounds_(true); host.setOpaque_(true);
+        host.layer().setAllowsHitTesting_(false);
+        grad = cls("CAGradientLayer").layer();
+        host.layer().addSublayer_(grad); pill.addSubview_(host);
+        whenGone(host, "setHidden:", 1);
+      } else {
+        const sl = host.layer().sublayers();
+        grad = (sl && sl.length) ? sl[0] : cls("CAGradientLayer").layer();
+        if (!sl || !sl.length) host.layer().addSublayer_(grad);
+      }
+      entry = { view: pill, host, grad, saved: null, seen: !!pill.superview() };
+      pills.push(entry);
+    }
+    if (pill.superview()) entry.seen = true;
+    suppressPillLook(pill, entry); styleBarEntry(entry, c, pal);
+  } catch (e) { warnOnce("bar-attach", String(e)); }
+}
+function queuePill(view) {
+  pending.push(view);
+  if (flushScheduled) return;
+  flushScheduled = true;
+  after(0.02, () => {
+    flushScheduled = false;
+    const batch = pending; pending = [];
+    if (!on) return;
+    const c = cfg(); if (!c.bar) return;
+    const pal = paletteColors(c, 2);
+    for (let i = 0; i < batch.length; i++) attachPill(batch[i], c, pal);
+  });
+}
+function prunePills() {
+  const alive = [];
+  for (let i = 0; i < pills.length; i++) try {
+    if (pills[i].view.superview()) { pills[i].seen = true; alive.push(pills[i]); }
+    else if (!pills[i].seen && pills.length - i <= 12) alive.push(pills[i]);
+  } catch (_) {}
+  pills = alive;
+}
+function clearBars() {
+  pending = [];
+  for (let i = 0; i < pills.length; i++) try {
+    pills[i].grad.removeAnimationForKey_(BAR_ANIM);
+    pills[i].host.removeFromSuperview(); restorePillLook(pills[i]);
+  } catch (_) {}
+  pills = [];
+  for (let ci = 0; ci < PILL_CLASSES.length; ci++) {
+    if (!cls(PILL_CLASSES[ci])) continue;
+    const found = views(PILL_CLASSES[ci]);
+    for (let i = 0; i < found.length; i++) { const h = findBarHost(found[i]); if (h) try { h.removeFromSuperview(); } catch (_) {} }
+  }
+}
+function applyBars(c) {
+  prunePills();
+  if (!on || !c.bar) return clearBars();
+  const pal = paletteColors(c, 2);
+  for (let ci = 0; ci < PILL_CLASSES.length; ci++) {
+    if (!cls(PILL_CLASSES[ci])) continue;
+    const found = views(PILL_CLASSES[ci]);
+    for (let i = 0; i < found.length; i++) attachPill(found[i], c, pal);
+  }
+  for (let i = 0; i < pills.length; i++) try { styleBarEntry(pills[i], c, pal); } catch (_) {}
+}
+
+// ---- Screen edge overlay ----
+let edge = null;
+
+function findScene() {
+  const app = cls("UIApplication").sharedApplication();
+  if (has(app, "windowSceneManager")) {
+    const mgr = app.windowSceneManager();
+    if (has(mgr, "embeddedDisplayWindowScene")) { const s = mgr.embeddedDisplayWindowScene(); if (s) return s; }
+  }
+  const scenes = app.connectedScenes();
+  let best = null, bestScore = -1;
+  for (let i = 0; i < scenes.length; i++) {
+    const s = scenes[i]; if (!s.isKindOfClass_(cls("UIWindowScene"))) continue;
+    const score = (Number(s.activationState()) === 0 ? 1 : 0) + (String(s.session().role()) === "UIWindowSceneSessionRoleApplication" ? 2 : 0);
+    if (score > bestScore) { bestScore = score; best = s; }
+  }
+  return best;
+}
+function screenCornerRadius(scene, window) {
+  const scr = scene ? scene.screen() : cls("UIScreen").mainScreen();
+  if (has(scr, "_displayCornerRadius")) { const r = Number(scr._displayCornerRadius()); if (r > 0) return r; }
+  const tc = window ? window.traitCollection() : null;
+  if (has(tc, "displayCornerRadius")) { const r = Number(tc.displayCornerRadius()); if (r > 0) return r; }
+  return 0;
+}
+function ensureEdge() {
+  if (edge) return edge;
+  const scene = findScene();
+  if (!scene) { warnOnce("no-scene", "no window scene for edge overlay"); return null; }
+  const b = scene.screen().bounds(), W = Number(b[2]), H = Number(b[3]);
+  const PassWin = cls("SBFTouchPassThroughWindow");
+  const window = PassWin && classHas("SBFTouchPassThroughWindow", "initWithWindowScene:role:debugName:")
+    ? PassWin.alloc().initWithWindowScene_role_debugName_(scene, null, "Chroma")
+    : cls("UIWindow").alloc().initWithWindowScene_(scene);
+  window.setFrame_([0, 0, W, H]); window.setWindowLevel_(WINDOW_LEVEL);
+  window.setBackgroundColor_(cls("UIColor").clearColor());
+  window.setUserInteractionEnabled_(false); window.setClipsToBounds_(true);
+  window.layer().setAllowsHitTesting_(false);
+  const vc = cls("UIViewController").alloc().init();
+  vc.view().setBackgroundColor_(cls("UIColor").clearColor()); vc.view().setUserInteractionEnabled_(false);
+  window.setRootViewController_(vc);
+  whenGone(window, "setHidden:", 1);
+  const host = cls("CALayer").layer(); host.setFrame_([0, 0, W, H]); host.setMasksToBounds_(true);
+  const grad = cls("CAGradientLayer").layer(); grad.setType_("conic"); grad.setStartPoint_([0.5, 0.5]); grad.setEndPoint_([0.5, 0]);
+  const mask = cls("CALayer").layer();
+  host.setMask_(mask); host.addSublayer_(grad); vc.view().layer().addSublayer_(host);
+  return (edge = { window, vc, host, grad, mask, scene, W, H });
+}
+function applyEdge(c) {
+  if (!on || !c.edge) { if (edge) { edge.grad.removeAnimationForKey_(EDGE_ANIM); edge.window.setHidden_(true); } return; }
+  const e = ensureEdge(); if (!e) return;
+  const { W, H, host, grad, mask, window, scene } = e;
+  const r = concentricRadius(screenCornerRadius(scene, window), c.inset);
+  const side = Math.ceil(Math.hypot(W, H)) + 4, wcg = whiteCG(), pal = paletteColors(c, 1);
+  const toAngle = c.reverse ? -Math.PI * 2 : Math.PI * 2;
+  noImplicit(() => {
+    window.setFrame_([0, 0, W, H]); host.setFrame_([0, 0, W, H]); host.setOpacity_(c.opacity);
+    grad.setFrame_([(W - side) / 2, (H - side) / 2, side, side]); grad.setColors_(pal.colors);
+    mask.setFrame_([c.inset, c.inset, Math.max(0, W - c.inset * 2), Math.max(0, H - c.inset * 2)]);
+    mask.setCornerRadius_(r); mask.setCornerCurve_("continuous");
+    mask.setBorderWidth_(c.width); mask.setBorderColor_(wcg);
+    if (c.glow > 0) { mask.setShadowColor_(wcg); mask.setShadowOpacity_(0.95); mask.setShadowOffset_([0, 0]); mask.setShadowRadius_(c.glow); }
+    else { mask.setShadowOpacity_(0); mask.setShadowRadius_(0); }
+    grad.removeAnimationForKey_(EDGE_ANIM);
+    if (!pal.solid && c.speed > 0) grad.addAnimation_forKey_(makeAnim("transform.rotation.z", 0, toAngle, cycleDuration(c.speed)), EDGE_ANIM);
+    window.setHidden_(false);
+  });
+}
+function removeEdge() {
+  if (!edge) return;
+  try { edge.grad.removeAnimationForKey_(EDGE_ANIM); edge.host.removeFromSuperlayer(); edge.window.setHidden_(true); edge.window.setRootViewController_(null); } catch (_) {}
+  edge = null;
+}
+function applyAll() { try { const c = cfg(); applyBars(c); applyEdge(c); } catch (e) { warnOnce("apply", String(e)); } }
+
+// ---- Low-frequency hooks: return immediately and defer attachment ----
+function hookFactory(className, sel) {
+  if (!classHas(className, sel)) return;
+  hook(className, sel, (self, orig, ...args) => {
+    const view = orig(...args);
+    if (on && view) try { if (isPillClass(String(view.class()))) queuePill(view); } catch (_) {}
+    return view;
+  });
+}
+if (typeof cls === "function") {
+  hookFactory("SBHomeGrabberView", "_newPillView");
+  ["_newHomeAffordanceView", "_newStaticColorPillView", "_newLumaDodgePillView", "_newAlwaysOnHomeAffordancePillView"].forEach(s => hookFactory("CSHomeAffordanceView", s));
+  PILL_CLASSES.forEach(name => {
+    if (!classHas(name, "didMoveToWindow")) return;
+    hook(name, "didMoveToWindow", (self, orig) => { orig(); if (on) try { if (self.window()) queuePill(self); } catch (_) {} });
+  });
+  onPrefs(applyAll);
+  onSwitch(v => { on = !!v; if (!on) { clearBars(); removeEdge(); return; } applyAll(); });
+  applyAll();
+  log("Chroma ready v" + VERSION);
+}
