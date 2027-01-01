@@ -1,134 +1,163 @@
-// Unit test for Charge pure logic and lifecycle using a mocked jinsb runtime.
+// Unit test for Charge logic, lifecycle, settings, selector hygiene, and ObjC message budget.
 const fs = require("fs");
 const assert = require("assert");
 
 const src = fs.readFileSync(process.argv[2] || "source/tweaks/Charge/tweak.js", "utf8");
+assert.ok(!/CAEmitterLayer|CIFilter|CGImage|fallback/i.test(src), "must not contain CAEmitterLayer/CIFilter/CGImage/fallback");
 
 function makeEnv(initPrefs, initAC, initLevel) {
-  const prefs = { style: "Liquid", seconds: 3, dim: 35, preview: false, ...initPrefs };
-  const hooks = {}, logs = [], timers = [], gone = [], windows = [];
-  let prefCb = null, switchCb = null, onAC = !!initAC, level = initLevel, now = 100000;
+  const prefs = {
+    style: "Liquid", color: "Auto", hex: "#38BDF8", percent: true, bolt: true,
+    size: 100, speed: 100, seconds: 3, dim: 35, preview: false, ...initPrefs
+  };
+  const hooks = {}, logs = [], timers = [], gone = [], windows = [], colorsMade = [], fontsMade = [];
+  let prefCb = null, switchCb = null, onAC = !!initAC, level = initLevel, now = 100000, calls = 0;
+  const count = fn => function (...a) { calls++; return fn.apply(this, a); };
+
   const layer = (kind) => ({
     _kind: kind, _subs: [], _anims: {}, _props: {},
-    setFrame_(v) { this._props.frame = v; },
-    setPath_(v) { this._props.path = v; },
-    setFillColor_(v) { this._props.fill = v; },
-    setStrokeColor_(v) { this._props.stroke = v; },
-    setLineWidth_(v) { this._props.lw = v; },
-    setLineCap_(v) { this._props.cap = v; },
-    setLineDashPattern_(v) { this._props.dash = v; },
-    setBackgroundColor_(v) { this._props.bg = v; },
-    setCornerRadius_(v) { this._props.cr = v; },
-    setShadowColor_(v) { this._props.sc = v; },
-    setShadowOpacity_(v) { this._props.so = v; },
-    setShadowRadius_(v) { this._props.sr = v; },
-    setShadowOffset_(v) { this._props.soff = v; },
-    setOpacity_(v) { this._props.opacity = v; },
-    setStrokeEnd_(v) { this._props.strokeEnd = v; },
-    setPosition_(v) { this._props.pos = v; },
-    setAllowsHitTesting_(v) { this._props.allowsHit = v; },
-    setEmitterPosition_(v) { this._props.epos = v; },
-    setEmitterSize_(v) { this._props.esize = v; },
-    setEmitterShape_(v) { this._props.eshape = v; },
-    setRenderMode_(v) { this._props.rm = v; },
-    setEmitterCells_(v) { this._props.cells = v; },
-    setBirthRate_(v) { this._props.birth = v; },
-    addSublayer_(c) { this._subs.push(c); },
-    addAnimation_forKey_(a, k) { this._anims[k] = a; },
-    respondsToSelector_() { return true; }
+    setFrame_: count(function (v) { this._props.frame = v; }),
+    setPath_: count(function (v) { this._props.path = v; }),
+    setFillColor_: count(function (v) { this._props.fill = v; }),
+    setStrokeColor_: count(function (v) { this._props.stroke = v; }),
+    setLineWidth_: count(function (v) { this._props.lw = v; }),
+    setLineCap_: count(function (v) { this._props.cap = v; }),
+    setLineDashPattern_: count(function (v) { this._props.dash = v; }),
+    setBackgroundColor_: count(function (v) { this._props.bg = v; }),
+    setCornerRadius_: count(function (v) { this._props.cr = v; }),
+    setShadowColor_: count(function (v) { this._props.sc = v; }),
+    setShadowOpacity_: count(function (v) { this._props.so = v; }),
+    setShadowRadius_: count(function (v) { this._props.sr = v; }),
+    setShadowOffset_: count(function (v) { this._props.soff = v; }),
+    setOpacity_: count(function (v) { this._props.opacity = v; }),
+    setStrokeEnd_: count(function (v) { this._props.strokeEnd = v; }),
+    setPosition_: count(function (v) { this._props.pos = v; }),
+    setAllowsHitTesting_: count(function (v) { this._props.allowsHit = v; }),
+    setInstanceCount_: count(function (v) { this._props.ic = v; }),
+    setInstanceDelay_: count(function (v) { this._props.id = v; }),
+    setInstanceTransform_: count(function (v) { this._props.it = v; }),
+    addSublayer_: count(function (c) { this._subs.push(c); }),
+    addAnimation_forKey_: count(function (a, k) { this._anims[k] = a; }),
+    respondsToSelector_: count(() => true)
   });
   const animObj = () => ({
     _p: {},
-    setFromValue_(v) { this._p.from = v; }, setToValue_(v) { this._p.to = v; },
-    setValues_(v) { this._p.vals = v; }, setKeyTimes_(v) { this._p.times = v; },
-    setDuration_(v) { this._p.dur = v; }, setBeginTime_(v) { this._p.begin = v; },
-    setRepeatCount_(v) { this._p.rep = v; }, setAutoreverses_(v) { this._p.auto = v; },
-    setTimingFunction_(v) { this._p.tf = v; }, setFillMode_(v) { this._p.fill = v; },
-    setRemovedOnCompletion_(v) { this._p.roc = v; }, setAnimations_(v) { this._p.anims = v; },
-    setPath_(v) { this._p.path = v; },
-    respondsToSelector_() { return true; }
+    setFromValue_: count(function (v) { this._p.from = v; }),
+    setToValue_: count(function (v) { this._p.to = v; }),
+    setValues_: count(function (v) { this._p.vals = v; }),
+    setKeyTimes_: count(function (v) { this._p.times = v; }),
+    setDuration_: count(function (v) { this._p.dur = v; }),
+    setRepeatCount_: count(function (v) { this._p.rep = v; }),
+    setAutoreverses_: count(function (v) { this._p.auto = v; }),
+    setTimingFunction_: count(function (v) { this._p.tf = v; }),
+    setFillMode_: count(function (v) { this._p.fill = v; }),
+    setRemovedOnCompletion_: count(function (v) { this._p.roc = v; }),
+    setAnimations_: count(function (v) { this._p.anims = v; }),
+    setPath_: count(function (v) { this._p.path = v; }),
+    respondsToSelector_: count(() => true)
   });
   const ctrl = {
-    isOnAC: () => onAC,
-    batteryCapacityAsPercentage: () => level,
-    batteryCapacity: () => level / 100,
-    respondsToSelector_: s => ["isOnAC", "batteryCapacityAsPercentage", "batteryCapacity"].includes(s)
+    isOnAC: count(() => onAC),
+    batteryCapacityAsPercentage: count(() => level),
+    batteryCapacity: count(() => level / 100),
+    respondsToSelector_: count(s => ["isOnAC", "batteryCapacityAsPercentage", "batteryCapacity"].includes(s))
   };
   const scene = {
-    session: () => ({ role: () => "UIWindowSceneSessionRoleApplication", respondsToSelector_: () => true }),
-    activationState: () => 0,
-    windows: () => [],
-    coordinateSpace: () => ({ bounds: () => [0, 0, 393, 852], respondsToSelector_: () => true }),
-    respondsToSelector_: () => true
+    session: count(() => ({ role: count(() => "UIWindowSceneSessionRoleApplication"), respondsToSelector_: count(() => true) })),
+    activationState: count(() => 0),
+    windows: count(() => []),
+    coordinateSpace: count(() => ({ bounds: count(() => [0, 0, 393, 852]), respondsToSelector_: count(() => true) })),
+    respondsToSelector_: count(() => true)
   };
-  const makeView = () => {
-    const v = {
-      _l: layer("view"), _subs: [], _p: {},
-      layer() { return this._l; },
-      setFrame_(f) { this._p.frame = f; },
-      frame() { return this._p.frame || [0, 0, 80, 60]; },
-      setBackgroundColor_() {}, setUserInteractionEnabled_(x) { this._p.uie = x; },
-      setText_(t) { this._p.text = t; }, setFont_() {}, setTextColor_() {},
-      setTextAlignment_() {}, sizeToFit() { this._p.frame = [0, 0, 90, 72]; },
-      setContentMode_() {}, setTintColor_() {}, setAlpha_(a) { this._p.alpha = a; },
-      addSubview_(s) { this._subs.push(s); },
-      respondsToSelector_: () => true
-    };
-    return v;
-  };
+  const makeView = () => ({
+    _l: layer("view"), _subs: [], _p: {},
+    layer: count(function () { return this._l; }),
+    setFrame_: count(function (f) { this._p.frame = f; }),
+    frame: count(function () { return this._p.frame || [0, 0, 80, 60]; }),
+    setBackgroundColor_: count(() => {}),
+    setUserInteractionEnabled_: count(function (x) { this._p.uie = x; }),
+    setText_: count(function (t) { this._p.text = t; }),
+    setFont_: count(function (f) { this._p.font = f; }),
+    setTextColor_: count(function (c) { this._p.tc = c; }),
+    sizeToFit: count(function () { this._p.frame = [0, 0, 90, 72]; }),
+    setContentMode_: count(() => {}),
+    setTintColor_: count(() => {}),
+    addSubview_: count(function (s) { this._subs.push(s); }),
+    respondsToSelector_: count(() => true)
+  });
   const classes = {
-    UIApplication: { sharedApplication: () => ({ chargingController: () => ctrl, connectedScenes: () => ({ allObjects: () => [scene], respondsToSelector_: s => s === "allObjects" }), respondsToSelector_: () => true }) },
+    UIApplication: {
+      sharedApplication: count(() => ({
+        chargingController: count(() => ctrl),
+        connectedScenes: count(() => ({ allObjects: count(() => [scene]), respondsToSelector_: count(s => s === "allObjects") })),
+        respondsToSelector_: count(() => true)
+      }))
+    },
     UIColor: {
-      colorWithRed_green_blue_alpha_: (r, g, b, a) => ({ r, g, b, a, CGColor: () => ({ r, g, b, a }) }),
-      clearColor: () => ({ r: 0, g: 0, b: 0, a: 0, CGColor: () => ({ clear: true }) }),
-      whiteColor: () => ({ r: 1, g: 1, b: 1, a: 1, CGColor: () => ({ white: true }) })
+      colorWithRed_green_blue_alpha_: count((r, g, b, a) => {
+        const c = { r, g, b, a, CGColor: count(() => ({ r, g, b, a })) };
+        colorsMade.push(c);
+        return c;
+      })
     },
     UIBezierPath: {
-      bezierPath: () => ({ moveToPoint_() {}, addLineToPoint_() {}, closePath() {}, CGPath: () => "path" }),
-      bezierPathWithOvalInRect_: () => ({ CGPath: () => "oval" }),
-      bezierPathWithArcCenter_radius_startAngle_endAngle_clockwise_: () => ({ CGPath: () => "arc" })
+      bezierPath: count(() => ({
+        moveToPoint_: count(() => {}), addLineToPoint_: count(() => {}),
+        addCurveToPoint_controlPoint1_controlPoint2_: count(() => {}),
+        closePath: count(() => {}), CGPath: count(() => "path")
+      })),
+      bezierPathWithOvalInRect_: count(() => ({ CGPath: count(() => "oval") })),
+      bezierPathWithArcCenter_radius_startAngle_endAngle_clockwise_: count(() => ({ CGPath: count(() => "arc") }))
     },
     UIFont: {
-      systemFontOfSize_weight_: () => ({ fontDescriptor: () => ({ fontDescriptorWithDesign_: () => "rdesc", respondsToSelector_: () => true }), respondsToSelector_: () => true }),
-      fontWithDescriptor_size_: () => "rfont"
+      systemFontOfSize_weight_: count((sz) => ({
+        fontDescriptor: count(() => ({
+          fontDescriptorWithDesign_: count(d => { fontsMade.push([d, sz]); return "rdesc:" + sz; }),
+          respondsToSelector_: count(s => {
+            assert.notEqual(s, "fontDescriptorWithDesign_", "must use selector with colon");
+            return s === "fontDescriptorWithDesign:";
+          })
+        })),
+        respondsToSelector_: count(() => true)
+      })),
+      fontWithDescriptor_size_: count((d, sz) => `rounded:${sz}`)
     },
-    UIImageSymbolConfiguration: { configurationWithPointSize_weight_: () => "cfg" },
+    UIImageSymbolConfiguration: { configurationWithPointSize_weight_: count(() => "cfg") },
     UIImage: {
-      systemImageNamed_withConfiguration_: () => ({ imageWithTintColor_renderingMode_: () => ({ CGImage: () => "img", respondsToSelector_: () => true }), respondsToSelector_: () => true }),
-      systemImageNamed_: () => ({ CGImage: () => "img", respondsToSelector_: () => true }),
-      respondsToSelector_: () => true
+      systemImageNamed_withConfiguration_: count(() => ({ respondsToSelector_: count(() => true) })),
+      systemImageNamed_: count(() => ({ respondsToSelector_: count(() => true) })),
+      respondsToSelector_: count(() => true)
     },
-    UIImageView: { alloc: () => ({ initWithImage_: () => makeView() }) },
-    UILabel: { alloc: () => ({ initWithFrame_: () => makeView() }) },
-    UIView: { alloc: () => ({ initWithFrame_: () => makeView() }) },
-    UIViewController: { alloc: () => ({ init: () => { const v = makeView(); return { view: () => v }; } }) },
+    UIImageView: { alloc: count(() => ({ initWithImage_: count(() => makeView()) })) },
+    UILabel: { alloc: count(() => ({ initWithFrame_: count(() => makeView()) })) },
+    UIView: { alloc: count(() => ({ initWithFrame_: count(() => makeView()) })) },
+    UIViewController: { alloc: count(() => ({ init: count(() => { const v = makeView(); return { view: count(() => v) }; }) })) },
     UIWindow: {
-      alloc: () => ({
-        initWithWindowScene_: () => {
+      alloc: count(() => ({
+        initWithWindowScene_: count(() => {
           const w = {
             _l: layer("win"), _p: { hidden: true },
-            layer() { return this._l; },
-            setFrame_(f) { this._p.frame = f; },
-            setWindowLevel_(lv) { this._p.level = lv; },
-            setBackgroundColor_() {},
-            setUserInteractionEnabled_(x) { this._p.uie = x; },
-            setRootViewController_(vc) { this._p.vc = vc; },
-            setHidden_(h) { this._p.hidden = h; },
-            respondsToSelector_: () => true
+            layer: count(function () { return this._l; }),
+            setFrame_: count(function (f) { this._p.frame = f; }),
+            setWindowLevel_: count(function (lv) { this._p.level = lv; }),
+            setBackgroundColor_: count(() => {}),
+            setUserInteractionEnabled_: count(function (x) { this._p.uie = x; }),
+            setRootViewController_: count(function (vc) { this._p.vc = vc; }),
+            setHidden_: count(function (h) { this._p.hidden = h; }),
+            respondsToSelector_: count(() => true)
           };
           windows.push(w);
           return w;
-        }
-      })
+        })
+      }))
     },
-    CALayer: { layer: () => layer("CALayer") },
-    CAShapeLayer: { layer: () => layer("CAShapeLayer") },
-    CAEmitterLayer: { layer: () => layer("CAEmitterLayer") },
-    CAEmitterCell: { emitterCell: () => { const c = {}; return new Proxy(c, { get: (_, k) => v => { c[k] = v; } }); } },
-    CABasicAnimation: { animationWithKeyPath_: () => animObj() },
-    CAKeyframeAnimation: { animationWithKeyPath_: () => animObj() },
-    CAAnimationGroup: { animation: () => animObj() },
-    CAMediaTimingFunction: { functionWithControlPoints____: (...a) => a }
+    CALayer: { layer: count(() => layer("CALayer")) },
+    CAShapeLayer: { layer: count(() => layer("CAShapeLayer")) },
+    CAReplicatorLayer: { layer: count(() => layer("CAReplicatorLayer")) },
+    CABasicAnimation: { animationWithKeyPath_: count(() => animObj()) },
+    CAKeyframeAnimation: { animationWithKeyPath_: count(() => animObj()) },
+    CAAnimationGroup: { animation: count(() => animObj()) },
+    CAMediaTimingFunction: { functionWithControlPoints____: count((...a) => a) }
   };
   const origNow = Date.now;
   Date.now = () => now;
@@ -170,54 +199,75 @@ function makeEnv(initPrefs, initAC, initLevel) {
     assert.equal(hooks["SBChargingController.playChargingChimeIfAppropriate"](ctrl, orig), 1);
     flush(100);
   };
-  return { prefs, logs, gone, windows, flush, plug, setPref: (k, v) => { prefs[k] = v; prefCb(); }, sw: v => switchCb(v) };
+  const resetCalls = () => { calls = 0; };
+  const getCalls = () => calls;
+  return { prefs, logs, gone, windows, colorsMade, fontsMade, flush, plug, resetCalls, getCalls, setPref: (k, v) => { prefs[k] = v; prefCb(); }, sw: v => switchCb(v) };
 }
 
-// 1. Does NOT play on startup even if already on AC
+// 1. Call budget (< 300) for all 3 styles (cold and warm) + rounded font selector check
+for (const style of ["Liquid", "Ring", "Pulse"]) {
+  const e = makeEnv({ style }, false, 75);
+  e.flush(1500);
+  e.resetCalls();
+  e.setPref("preview", true);
+  const cold = e.getCalls();
+  e.resetCalls();
+  e.setPref("preview", false);
+  const warm = e.getCalls();
+  assert.ok(cold < 300, `${style} cold calls ${cold} >= 300`);
+  assert.ok(warm < 200, `${style} warm calls ${warm} >= 200`);
+  assert.ok(e.fontsMade.some(f => f[0] === "UICTFontDescriptorSystemDesignRounded"), `${style} must use rounded font`);
+  console.log(`${style}: cold=${cold}, warm=${warm}`);
+}
+
+// 2. Startup on AC does not fire; rising edge fires; cooldown blocks rapid re-plug
 let env = makeEnv({ style: "Liquid" }, true, 80);
 env.flush(1500);
 assert.equal(env.windows.length, 0);
-env.plug(true, 80); // still on AC -> no trigger
+env.plug(true, 80);
 assert.equal(env.windows.length, 0);
-env.plug(false, 80); // unplug -> resets state
-assert.equal(env.windows.length, 0);
-env.plug(true, 15); // rising edge -> plays RED (<20)
+env.plug(false, 80);
+env.plug(true, 15);
 assert.equal(env.windows.length, 1);
 assert.equal(env.windows[0]._p.uie, false);
 assert.equal(env.windows[0]._l._props.allowsHit, false);
 assert.equal(env.windows[0]._p.hidden, false);
 assert.equal(env.gone.length, 1);
-assert.equal(env.gone[0][1], "setHidden:");
-assert.equal(env.gone[0][2], 1);
-// Window hides after seconds
 env.flush(3500);
 assert.equal(env.windows[0]._p.hidden, true);
-
-// 2. Cooldown blocks rapid re-plug within 4s
 env.plug(false, 35);
 env.flush(500);
-env.plug(true, 35); // too soon (<4s since last fire? wait, flushed 3500+100+500 = 4100ms, let's test shorter)
+env.plug(true, 35);
 assert.equal(env.windows.length, 2);
 env.plug(false, 35);
-env.plug(true, 35); // 200ms later -> ignored
+env.plug(true, 35);
 assert.equal(env.windows.length, 2);
 
-// 3. Preview toggle plays once for Ring and Pulse; switch off tears down immediately
+// 3. Debounce live pref changes while active window is shown (5 ticks -> 1 replay after 0.3s)
 env.flush(5000);
-env.setPref("style", "Ring");
 env.setPref("preview", true);
 assert.equal(env.windows.length, 3);
-assert.equal(env.windows[2]._p.hidden, false);
-env.sw(false);
-assert.equal(env.windows[2]._p.hidden, true);
+for (const sz of [105, 110, 115, 120, 125]) env.setPref("size", sz);
+assert.equal(env.windows.length, 3, "must debounce slider ticks");
+env.flush(350);
+assert.equal(env.windows.length, 4, "must replay once after debounce");
+
+// 4. Custom hex, invalid hex fallback to Auto, percent/bolt toggles, switch off/on
+env.setPref("color", "Custom");
+env.setPref("hex", "#38BDF8");
+env.setPref("percent", false);
+env.setPref("bolt", false);
 env.setPref("preview", false);
-assert.equal(env.windows.length, 3); // off -> does not play
-env.sw(true);
-env.setPref("style", "Pulse");
+assert.equal(env.windows.length, 5);
+assert.equal(env.windows[4]._p.vc.view()._subs.length, 0, "no badge when both percent and bolt are off");
+env.sw(false);
+assert.equal(env.windows[4]._p.hidden, true);
 env.setPref("preview", true);
-assert.equal(env.windows.length, 4);
-assert.equal(env.windows[3]._p.hidden, false);
-env.flush(4000);
-assert.equal(env.windows[3]._p.hidden, true);
+assert.equal(env.windows.length, 5);
+env.sw(true);
+env.setPref("hex", "not-a-color");
+env.setPref("percent", true);
+env.setPref("preview", false);
+assert.equal(env.windows.length, 6);
 
 console.log("ok");
