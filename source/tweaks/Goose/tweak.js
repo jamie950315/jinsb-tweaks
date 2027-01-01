@@ -207,7 +207,8 @@ function cg(rgb, a = 1) {
 }
 function mkSeg(p0, p1) {
   const bp = K.UIBezierPath.bezierPath(); bp.moveToPoint_(p0); bp.addLineToPoint_(p1);
-  return { bp, cg: bp.CGPath() };
+  // cg is the raw pointer for setPath_; animation values need the object form.
+  return { bp, cg: bp.CGPath(), obj: bp.performSelector_("CGPath") };
 }
 function mkCurve(from, cp, to) {
   const bp = K.UIBezierPath.bezierPath(); bp.moveToPoint_(from); bp.addQuadCurveToPoint_controlPoint_(to, cp);
@@ -284,8 +285,8 @@ function applyPose(g, angle, stretch, animate, fps) {
   });
   if (animate && prevPose && prevBody && prevNeck) {
     const f = fps || curFps;
-    addTurnAnim(g.body, "path", prevBody.cg, bObj.cg, f);
-    addTurnAnim(g.neck, "path", prevNeck.cg, nObj.cg, f);
+    addTurnAnim(g.body, "path", prevBody.obj, bObj.obj, f);
+    addTurnAnim(g.neck, "path", prevNeck.obj, nObj.obj, f);
     addTurnAnim(g.eyeL, "position", prevPose.eyeL, q.eyeL, f);
     addTurnAnim(g.eyeR, "position", prevPose.eyeR, q.eyeR, f);
     addTurnAnim(g.beak, "position", prevPose.beak, q.beak, f);
