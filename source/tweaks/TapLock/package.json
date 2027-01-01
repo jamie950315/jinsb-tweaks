@@ -1,0 +1,19 @@
+{
+ "id": "dev.0ruka.taplock",
+ "name": "TapLock",
+ "version": "0.1.0",
+ "author": "Jamie",
+ "description": "在主畫面或鎖定畫面的空白處點兩下（或三下）即可鎖定並關閉螢幕，行為與側邊按鈕相同。",
+ "section": "Useful",
+ "prefs": [
+  { "kind": "note", "title": "啟用範圍" },
+  { "key": "home", "title": "主畫面", "kind": "switch", "default": true },
+  { "key": "lockscreen", "title": "鎖定畫面", "kind": "switch", "default": true },
+  { "kind": "note", "title": "手勢與回饋" },
+  { "key": "taps", "title": "點擊次數", "kind": "choice", "default": "2", "options": ["2", "3"] },
+  { "key": "haptic", "title": "觸覺回饋", "kind": "choice", "default": "Light", "options": ["Off", "Light", "Medium", "Heavy"] },
+  { "kind": "note", "title": "動畫效果" },
+  { "key": "effect", "title": "關螢幕前的動畫", "kind": "choice", "default": "None", "options": ["None", "Fade", "TV"] },
+  { "kind": "note", "title": "只會在空白處觸發，不會影響圖示、Widget、Dock、通知或長按編輯；可與 Gravity 雙指雙擊並存。" }
+ ]
+}
