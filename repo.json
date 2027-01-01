@@ -1,7 +1,57 @@
 {
  "name": "Jamie tweaks",
- "description": "App 擋廣告 tweak",
+ "description": "擋廣告和好玩的 iOS 27 tweak",
  "packages": [
+  {
+   "id": "dev.0ruka.charge",
+   "name": "Charge",
+   "version": "0.1.0",
+   "author": "Jamie",
+   "description": "插上充電器時播放全螢幕電量動畫（Liquid、Ring、Pulse 三種風格），結束後自動淡出。",
+   "section": "Fun",
+   "file": "packages/dev.0ruka.charge-0.1.0.json",
+   "sha256": "cc120596b45aa7aa5aa1a9a9f12c842557e2949ca5e3726a6a45eccc2708df18"
+  },
+  {
+   "id": "dev.0ruka.chroma",
+   "name": "Chroma",
+   "version": "0.1.0",
+   "author": "Jamie",
+   "description": "讓螢幕邊緣與底部主畫面指示條流動彩色漸層，支援自訂配色、寬度、內縮、柔光與獨立速度。",
+   "section": "Appearance",
+   "file": "packages/dev.0ruka.chroma-0.1.0.json",
+   "sha256": "88d33dc20750581e0aac819beb7e7df66035ec443e6304ff3a0c91ed07cbf2d6"
+  },
+  {
+   "id": "dev.0ruka.edgy",
+   "name": "Edgy",
+   "version": "0.1.0",
+   "author": "Jamie",
+   "description": "收到通知橫幅或鎖定畫面通知時，沿著螢幕圓角邊緣跑出該 App 圖示主題色的流光特效（致敬 3Edgy5Me）。",
+   "section": "Notifications",
+   "file": "packages/dev.0ruka.edgy-0.1.0.json",
+   "sha256": "b2ef4476a6acfb3496a83736b3d4535b48ebd24d2e9b42ba39f515134051e2a6"
+  },
+  {
+   "id": "dev.0ruka.goose",
+   "name": "Goose",
+   "version": "0.1.0",
+   "author": "Jamie",
+   "description": "讓幾隻愛鬧事的大鵝在主畫面與 App 上閒晃，會歪頭張望、偶爾暴衝、大叫 HONK、留下泥巴腳印，還會叼小紙條出來。完全不擋觸控。",
+   "section": "Fun",
+   "file": "packages/dev.0ruka.goose-0.1.0.json",
+   "sha256": "add763c21ab933c4cf6b0c2ddd068c8fcb43900e2e1ce37f7c606dfaaaa6a6fb"
+  },
+  {
+   "id": "dev.0ruka.gravity",
+   "name": "Gravity",
+   "version": "0.1.0",
+   "author": "Jamie",
+   "description": "致敬經典 Gravitation：在主畫面兩指點兩下，讓圖示鬆脫掉落、互相碰撞堆疊，並隨手機傾斜滾動，再點兩下或到時間限制就會飛回原位。",
+   "section": "Fun",
+   "file": "packages/dev.0ruka.gravity-0.1.0.json",
+   "sha256": "e57104df0137e76d09fd7608caab711fb2d5fb4e7fa64206c922d0fcd94619be"
+  },
   {
    "id": "dev.0ruka.instagramlite",
    "name": "Instagram Lite",
