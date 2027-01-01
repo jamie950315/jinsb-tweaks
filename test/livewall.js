@@ -135,4 +135,5 @@ for (const st of ["Aurora", "Stars", "Matrix", "Lava"]) {
   assert(!h.calls.some(c => c[1] === "setFont_"), `${st} must not call setFont:`);
   counts[st] = h.getCount();
 }
+assert(counts.Aurora < 800, `expected Aurora warm rebuild < 800 msgs, got ${counts.Aurora}`);
 console.log("livewall pure logic tests passed | warm rebuild msgs:", JSON.stringify(counts));

@@ -7,7 +7,7 @@ const KATA = "アイウエオカキクケコサシスセソタチツテトナニ
 const PRIMES = [7, 11, 13, 17, 19, 23];
 
 const CLASSIC = {
-  Aurora: { bg: [0.01, 0.02, 0.06], bg2: [0.02, 0.04, 0.10], cols: [[0.14, 0.96, 0.62], [0.10, 0.80, 0.98], [0.54, 0.26, 0.96], [0.84, 0.22, 0.72]], head: [0.88, 1.0, 0.96] },
+  Aurora: { bg: [0.008, 0.018, 0.055], bg2: [0.018, 0.04, 0.095], cols: [[0.06, 1.0, 0.56], [0.06, 0.88, 1.0], [0.56, 0.24, 1.0], [0.88, 0.20, 0.78]], head: [0.90, 1.0, 0.96] },
   Stars:  { bg: [0.006, 0.01, 0.035], bg2: [0.02, 0.03, 0.085], cols: [[0.20, 0.34, 0.84], [0.42, 0.24, 0.80], [0.18, 0.60, 0.90], [0.86, 0.90, 1.0]], head: [1.0, 0.97, 0.92] },
   Matrix: { bg: [0.0, 0.025, 0.01], bg2: [0.01, 0.05, 0.02], cols: [[0.04, 0.56, 0.20], [0.08, 0.92, 0.34], [0.18, 0.98, 0.44], [0.06, 0.72, 0.28]], head: [0.88, 1.0, 0.90] },
   Lava:   { bg: [0.05, 0.015, 0.05], bg2: [0.11, 0.025, 0.07], cols: [[1.0, 0.78, 0.18], [1.0, 0.44, 0.10], [0.96, 0.20, 0.34], [0.86, 0.16, 0.68]], head: [1.0, 0.92, 0.62] },
@@ -143,76 +143,56 @@ function starBatchLayer(parent, W, maxY, count, szMin, szMax, fillRgb, fillAlpha
 // ---- Style builders ----
 function buildAurora(fx, W, H, c, pal) {
   const r = rng(1047), d = 1 / c.speed;
-  // Crisp tiny starfield behind the curtains in the upper sky (2 batched shape layers + 4 bright stars).
-  const nTiny = Math.max(20, Math.round(42 * c.amount));
-  starBatchLayer(fx, W, H * 0.68, nTiny, 0.7, 1.25, pal.head, 0.85, r, d, 4.3, 0.35, 0.8);
-  starBatchLayer(fx, W, H * 0.64, Math.round(nTiny * 0.6), 0.8, 1.35, pal.cols[3], 0.75, r, d, 6.1, 0.30, 2.4);
-  for (let i = 0; i < 4; i++) {
+  // Crisp tiny starfield behind the curtains (2 batched shape layers + 3 bright stars, lean msg count).
+  const nTiny = Math.max(16, Math.round(28 * c.amount));
+  starBatchLayer(fx, W, H * 0.72, nTiny, 0.7, 1.25, pal.head, 0.92, r, d, 4.3, 0.35, 0.8);
+  starBatchLayer(fx, W, H * 0.68, Math.round(nTiny * 0.58), 0.8, 1.35, pal.cols[3], 0.82, r, d, 6.1, 0.30, 2.4);
+  for (let i = 0; i < 3; i++) {
     const sz = 1.6 + r() * 0.4, st = C("CALayer").layer();
-    st.setFrame_([W * (0.1 + r() * 0.8), H * (0.06 + r() * 0.42), sz, sz]);
-    st.setCornerRadius_(sz / 2); st.setBackgroundColor_(cgPtr(pal.head, 0.95));
-    st.setShadowColor_(cgPtr(pal.head, 1)); st.setShadowOpacity_(0.8); st.setShadowRadius_(2.5); st.setShadowOffset_([0, 0]);
-    st.addAnimation_forKey_(basic("opacity", 0.4, 1.0, (2.9 + i * 1.1) * d, { rev: true, offset: i * 1.3 }), "tw");
+    st.setFrame_([W * (0.12 + r() * 0.76), H * (0.08 + r() * 0.44), sz, sz]);
+    st.setCornerRadius_(sz / 2); st.setBackgroundColor_(cgPtr(pal.head, 1));
+    st.setShadowColor_(cgPtr(pal.head, 1)); st.setShadowOpacity_(0.9); st.setShadowRadius_(2.6); st.setShadowOffset_([0, 0]);
+    st.addAnimation_forKey_(basic("opacity", 0.45, 1.0, (2.9 + i * 1.1) * d, { rev: true, offset: i * 1.3 }), "tw");
     fx.addSublayer_(st);
   }
 
-  // Two sweeping northern-lights curtains in the upper two thirds: off-center radial plumes
-  // (bright green lower edge fading softly left/right/bottom and tall upward through cyan -> violet)
-  // paired with glowing S-curve lower ribbons — zero capsule bottoms or hard edges.
+  // Two luminous northern-lights curtains reaching down to ~65% H (visible below normal page icons):
+  // fewer, wider overlapping radial plumes with bright saturated green bases — no wire lines.
   const c0 = pal.cols[0], c1 = pal.cols[1], c2 = pal.cols[2], c3 = pal.cols[3];
   const curtains = [
-    { yBase: H * 0.34, amp: H * 0.048, phase: 0.4, freq: 1.35, hMin: H * 0.30, hMax: H * 0.48, tilt: -0.13, n: 12, op: 0.90,
-      cols: [cgObj(c0, 0.92), cgObj(c1, 0.56), cgObj(c2, 0.24), cgObj(c3, 0)] },
-    { yBase: H * 0.52, amp: H * 0.056, phase: 2.3, freq: 1.15, hMin: H * 0.25, hMax: H * 0.42, tilt: -0.09, n: 10, op: 0.80,
-      cols: [cgObj(c0, 0.78), cgObj(c1, 0.50), cgObj(c2, 0.20), cgObj(c3, 0)] },
+    { yBase: H * 0.46, amp: H * 0.048, phase: 0.4, freq: 1.3, hMin: H * 0.36, hMax: H * 0.52, tilt: -0.14, n: 6, op: 1.0,
+      cols: [cgObj(c0, 1.0), cgObj(c0, 0.80), cgObj(c1, 0.42), cgObj(c2, 0.16), cgObj(c3, 0)] },
+    { yBase: H * 0.63, amp: H * 0.052, phase: 2.2, freq: 1.15, hMin: H * 0.30, hMax: H * 0.46, tilt: -0.10, n: 5, op: 0.96,
+      cols: [cgObj(c0, 0.96), cgObj(c0, 0.72), cgObj(c1, 0.38), cgObj(c2, 0.14), cgObj(c3, 0)] },
   ];
-  const locs = [0, 0.24, 0.56, 0.98], G = C("CAGradientLayer"), Bez = C("UIBezierPath"), Sh = C("CAShapeLayer");
-  fx.addSublayer_(radialLayer([-W * 0.35, H * 0.26, W * 1.7, H * 0.50],
-    [cgObj(c0, 0.16), cgObj(c1, 0.08), cgObj(c2, 0)], [0, 0.46, 0.95]));
+  const locs = [0, 0.22, 0.48, 0.74, 0.98], G = C("CAGradientLayer");
+  // Soft emerald ambient glow anchoring the lower edge around 55-68% H.
+  fx.addSublayer_(radialLayer([-W * 0.35, H * 0.34, W * 1.7, H * 0.48],
+    [cgObj(c0, 0.38), cgObj(c1, 0.18), cgObj(c2, 0)], [0, 0.45, 0.96]));
 
   for (let ci = 0; ci < curtains.length; ci++) {
-    const cu = curtains[ci], strips = Math.min(18, Math.max(6, Math.round(cu.n * c.amount)));
-    const spanW = W * 1.32, stepX = spanW / strips, startX = -W * 0.16;
-    const dur = (ci ? 9.5 : 7.8) * d;
-    // Silky glowing S-curve lower edge anchoring the vertical plumes.
-    const rib = Bez.bezierPath();
-    for (let k = 0; k <= 12; k++) {
-      const t = k / 12, x = startX + t * spanW, y = cu.yBase + Math.sin(t * Math.PI * cu.freq + cu.phase) * cu.amp;
-      if (k === 0) rib.moveToPoint_([x, y]); else rib.addLineToPoint_([x, y]);
-    }
-    keptRefs.push(rib);
-    const edge = Sh.layer();
-    edge.setFrame_([0, 0, W, H]); edge.setPath_(rib.CGPath()); edge.setFillColor_(null);
-    edge.setStrokeColor_(cgPtr(c0, ci ? 0.24 : 0.34)); edge.setLineWidth_(ci ? 4.0 : 5.5);
-    edge.setLineCap_("round"); edge.setShadowColor_(cgPtr(c0, 1));
-    edge.setShadowOpacity_(0.95); edge.setShadowRadius_(ci ? 16 : 22); edge.setShadowOffset_([0, -10]);
-    edge.addAnimation_forKey_(basic("position", ptVal(W * 0.46, H * 0.5), ptVal(W * 0.54, H * 0.5), dur, { rev: true, offset: ci * 2.1 }), "px");
-    edge.addAnimation_forKey_(basic("opacity", 0.55, 1.0, (ci ? 7.3 : 6.1) * d, { rev: true, offset: ci * 1.4 }), "op");
-    fx.addSublayer_(edge);
-
+    const cu = curtains[ci], strips = Math.min(9, Math.max(4, Math.round(cu.n * c.amount)));
+    const spanW = W * 1.34, stepX = spanW / strips, startX = -W * 0.17;
+    const dur = (ci ? 9.2 : 7.4) * d;
     for (let i = 0; i < strips; i++) {
       const t = strips > 1 ? i / (strips - 1) : 0.5;
       const wave = Math.sin(t * Math.PI * cu.freq + cu.phase);
-      const ridge = 0.5 + 0.5 * Math.sin(t * Math.PI * 3.1 + ci * 1.7 + r() * 0.5);
-      const sw = stepX * (2.8 + r() * 0.9);
-      const sh = cu.hMin + (cu.hMax - cu.hMin) * (0.35 + 0.65 * ridge);
-      const cx = startX + (i + 0.5) * stepX + (r() - 0.5) * stepX * 0.35;
-      const botY = cu.yBase + wave * cu.amp;
+      const ridge = 0.5 + 0.5 * Math.sin(t * Math.PI * 2.8 + ci * 1.7 + r() * 0.4);
+      const sw = stepX * (2.6 + r() * 0.8), sh = cu.hMin + (cu.hMax - cu.hMin) * (0.38 + 0.62 * ridge);
+      const cx = startX + (i + 0.5) * stepX + (r() - 0.5) * stepX * 0.3;
+      const cy = cu.yBase + wave * cu.amp - sh * 0.18;
       const ray = G.layer();
-      ray.setType_("radial");
-      ray.setBounds_([0, 0, sw, sh]);
-      ray.setPosition_([cx, botY - sh * 0.28]);
-      // Centered radial gradient reaches alpha 0 before every layer edge (zero hard clipping).
+      ray.setType_("radial"); ray.setBounds_([0, 0, sw, sh]); ray.setPosition_([cx, cy]);
+      // Centered radial gradient reaches alpha 0 before every edge (zero clipping).
       ray.setStartPoint_([0.5, 0.5]); ray.setEndPoint_([1.0, 1.0]);
       ray.setColors_(cu.cols); ray.setLocations_(locs);
-      ray.setTransform_(rotT(cu.tilt + (r() - 0.5) * 0.07));
+      ray.setTransform_(rotT(cu.tilt + (r() - 0.5) * 0.08));
       try { ray.setCompositingFilter_("screen"); } catch (_) {}
-      const sway = W * (0.055 + 0.025 * (i % 3)), rise = H * 0.016 * Math.cos(t * Math.PI * 2);
+      const sway = W * (0.08 + 0.03 * (i % 3)), rise = H * 0.02 * Math.cos(t * Math.PI * 2);
       const phaseOff = t * dur * 1.3 + ci * 2.1;
-      const pDur = (PRIMES[(i + ci) % PRIMES.length] * 0.62 + 3.0) * d;
-      ray.addAnimation_forKey_(basic("position", ptVal(cx - sway * 0.5, botY - sh * 0.28 - rise), ptVal(cx + sway * 0.5, botY - sh * 0.28 + rise), dur, { rev: true, offset: phaseOff }), "p");
-      ray.addAnimation_forKey_(basic("transform.scale.y", 0.82, 1.24, pDur, { rev: true, offset: phaseOff * 0.8 }), "sy");
-      ray.addAnimation_forKey_(basic("opacity", cu.op * (0.28 + 0.14 * ridge), cu.op * (0.74 + 0.26 * ridge), pDur * 0.72, { rev: true, offset: phaseOff * 1.1 }), "op");
+      const pDur = (PRIMES[(i + ci) % PRIMES.length] * 0.62 + 2.8) * d;
+      ray.addAnimation_forKey_(basic("position", ptVal(cx - sway * 0.5, cy - rise), ptVal(cx + sway * 0.5, cy + rise), dur, { rev: true, offset: phaseOff }), "p");
+      ray.addAnimation_forKey_(basic("opacity", cu.op * (0.48 + 0.16 * ridge), cu.op, pDur * 0.72, { rev: true, offset: phaseOff }), "op");
       fx.addSublayer_(ray);
     }
   }
@@ -232,8 +212,8 @@ function buildStars(fx, W, H, c, pal) {
   // 3 CAReplicatorLayer parallax planes: batched CAShapeLayer starfields (~208 tiny stars at 100%).
   const tiers = [
     { dur: 48, batches: [[36, 0.60, 0.90, pal.head, 0.55, 4.7, 0.30], [36, 0.65, 0.95, pal.cols[3], 0.50, 6.1, 0.25], [36, 0.70, 1.00, pal.head, 0.62, 7.3, 0.35]] },
-    { dur: 29, batches: [[24, 0.85, 1.20, pal.head, 0.78, 3.7, 0.28], [24, 0.90, 1.25, pal.cols[3], 0.72, 5.3, 0.32], [24, 0.85, 1.15, pal.cols[2], 0.66, 6.7, 0.24]] },
-    { dur: 18, batches: [[14, 1.05, 1.40, pal.head, 0.95, 2.9, 0.35], [14, 1.00, 1.35, pal.cols[3], 0.88, 4.1, 0.30]] },
+    { dur: 29, batches: [[24, 0.85, 1.20, pal.head, 0.96, 3.7, 0.48], [24, 0.90, 1.25, pal.cols[3], 0.90, 5.3, 0.46], [24, 0.85, 1.15, pal.cols[2], 0.86, 6.7, 0.42]] },
+    { dur: 18, batches: [[14, 1.05, 1.40, pal.head, 1.00, 2.9, 0.58], [14, 1.00, 1.35, pal.cols[3], 0.98, 4.1, 0.52]] },
   ];
   const Rep = C("CAReplicatorLayer"), Lay = C("CALayer");
   for (let ti = 0; ti < tiers.length; ti++) {
@@ -252,8 +232,8 @@ function buildStars(fx, W, H, c, pal) {
         st.setFrame_([r() * (W - 6) + 3, r() * (H - 6) + 3, sz, sz]); st.setCornerRadius_(sz / 2);
         const tint = i % 2 === 0 ? pal.head : pal.cols[3];
         st.setBackgroundColor_(cgPtr(tint, 1));
-        st.setShadowColor_(cgPtr(tint, 1)); st.setShadowOpacity_(0.85); st.setShadowRadius_(3.2); st.setShadowOffset_([0, 0]);
-        st.addAnimation_forKey_(basic("opacity", 0.42, 1.0, (2.7 + i * 0.9) * d, { rev: true, offset: i * 1.2 }), "tw");
+        st.setShadowColor_(cgPtr(tint, 1)); st.setShadowOpacity_(1.0); st.setShadowRadius_(3.4); st.setShadowOffset_([0, 0]);
+        st.addAnimation_forKey_(basic("opacity", 0.58, 1.0, (2.7 + i * 0.9) * d, { rev: true, offset: i * 1.2 }), "tw");
         plane.addSublayer_(st);
       }
     }
