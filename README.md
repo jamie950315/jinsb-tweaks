@@ -7,7 +7,7 @@ jinsb 的 tweak 來源。在 jinsb → Sources → + 貼上：
 | Tweak | 功能 | 測試狀態 |
 |---|---|---|
 | Instagram Lite | 擋 Instagram 廣告，需要 jinsb 2.0 以上 | 真機測過：iOS 27.2.1、Instagram 460.0.0 |
-| Pad Dock | iPad 的浮動 Dock，主畫面和 App 內都能用 | 只在 iOS 27.0 模擬器測過，App 內的滑動手勢尚未實測 |
+| Pad Dock | iPad 的浮動 Dock，主畫面和 App 內都能用 | iOS 27.2.1 實機可用；0.1.2 的放手判斷只用模擬資料測過 |
 
 ## 使用
 

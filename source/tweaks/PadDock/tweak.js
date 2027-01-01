@@ -3,7 +3,7 @@
 //
 // A hook makes SpringBoard wait for this script, and the dock lays itself out while folders and apps open, so hooks there
 // disturb those animations. The only one in here runs once, when a finger is lifted. always() costs nothing.
-const VERSION = "0.1.1";
+const VERSION = "0.1.2";
 const DOCK = "SBFloatingDockController", LIBRARY_KEY = "SBAppLibraryInDockEnabled";
 const has = (obj, sel) => !!obj && !!obj.respondsToSelector_(sel);
 const ask = (obj, sel) => has(obj, sel) ? obj[sel]() : null;
@@ -16,18 +16,23 @@ const gates = [always("+" + DOCK, "isFloatingDockSupported", 1), always("+" + DO
 // rule the other one decides alone: where the finger was heading has to be a quarter of the dock's height up.
 const easy = always("SBHomeGestureDockSwitcherModifier", "_hasTraveledSufficientDistanceForHomeOrAppSwitcher", 1);
 
-// That quarter is a number in iOS's own code. A smaller share is decided here, after iOS has said no.
-const GLIDE = 0.15;       // iOS lets the finger go on for this many seconds
+// iOS can still say no: the finger drifted sideways, or was moving down a little as it left the glass. Neither should cost
+// the dock here. What counts is where the finger was: above the chosen share of the dock's height, the dock stays.
+const GLIDE = 0.15;       // iOS lets the finger go on for this many seconds; here only upwards
+const HOME = 4, SWITCHER = 3;
 hook("SBHomeGestureDockSwitcherModifier", "_updateForGestureDidEndWithEvent:", (self, orig, event) => {
   const answer = orig(event);
   try {
     const share = Number(pref("share")) / 100;
-    if (answer || !on || !pref("easy") || !(share > 0 && share < 0.25) || event.isCanceled()) return answer;
+    if (answer || !on || !pref("easy") || !(share > 0 && share <= 0.25)) return answer;
     const target = self.valueForKey_("_delegate");
-    if (!target || Number(target.currentFinalDestination()) !== 0 || self._rubberbandedOutOfDockHorizontally()) return answer;
-    const y = event.locationInContainerView()[1] + event.velocityInContainerView()[1] * GLIDE;
-    if (y >= self.switcherViewBounds()[3] - self.floatingDockHeight() * share) return answer;
-    return cls("SBPresentDockSwitcherEventResponse").alloc().init();
+    const going = target ? Number(target.currentFinalDestination()) : -1;
+    if (going === HOME || going === SWITCHER) return answer;
+    const canceled = !!event.isCanceled(), y = event.locationInContainerView()[1], speed = event.velocityInContainerView()[1];
+    const line = self.switcherViewBounds()[3] - self.floatingDockHeight() * share;
+    if (going === 0 && !canceled && y + Math.min(speed, 0) * GLIDE < line) return cls("SBPresentDockSwitcherEventResponse").alloc().init();
+    log("Pad Dock: let go, going", going, "canceled", canceled, "y", Math.round(y), "line", Math.round(line), "speed", Math.round(speed));
+    return answer;
   } catch (e) { log("Pad Dock:", String(e)); return answer; }
 });
 
