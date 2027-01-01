@@ -10,7 +10,7 @@ const BODY_COLORS = [
   [0.941, 0.498, 0.169], // #F07F2B light orange
 ];
 const ORANGE = [0.949, 0.569, 0.188]; // #F29130 beak & feet
-const BLACK = [0.06, 0.06, 0.06];
+const BLACK = [0, 0, 0];
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const rand = (lo, hi) => lo + Math.random() * (hi - lo);
@@ -39,19 +39,18 @@ function poseForHeading(angle, stretch = 0) {
   const tail = proj(-5.4 * fx, -5.4 * fy, 7.6);
   const chest = proj((3.6 + stretch * 1.2) * fx, (3.6 + stretch * 1.2) * fy, 3.4);
   const head = proj((3.8 + stretch * 2.0) * fx, (3.8 + stretch * 2.0) * fy, 12.2 + stretch * 1.4);
-  const eyeDist = 2.6, eyeSpread = 1.95;
-  const eyeL = proj((3.8 + stretch * 2.0 + eyeDist) * fx - eyeSpread * rx, (3.8 + stretch * 2.0 + eyeDist) * fy - eyeSpread * ry, 12.2 + stretch * 1.4);
-  const eyeR = proj((3.8 + stretch * 2.0 + eyeDist) * fx + eyeSpread * rx, (3.8 + stretch * 2.0 + eyeDist) * fy + eyeSpread * ry, 12.2 + stretch * 1.4);
-  const beak = proj((3.8 + stretch * 2.0 + 3.6) * fx, (3.8 + stretch * 2.0 + 3.6) * fy, 9.8 + stretch * 1.2);
-  const footL = proj(-1.2 * fx - 3.9 * rx, -1.2 * fy - 3.9 * ry, 0.2);
-  const footR = proj(-1.2 * fx + 3.9 * rx, -1.2 * fy + 3.9 * ry, 0.2);
-  // Hide facial features only when walking nearly straight away from the viewer.
+  const up = Math.max(0, -fy);
+  const eyeDist = 1.6, eyeSpread = 2.7, eyeZ = 12.5 + stretch * 1.4;
+  const eyeL = proj((3.8 + stretch * 2.0 + eyeDist) * fx - eyeSpread * rx, (3.8 + stretch * 2.0 + eyeDist) * fy - eyeSpread * ry, eyeZ);
+  const eyeR = proj((3.8 + stretch * 2.0 + eyeDist) * fx + eyeSpread * rx, (3.8 + stretch * 2.0 + eyeDist) * fy + eyeSpread * ry, eyeZ);
+  // Lift beak smoothly on upward diagonals so the lower eye clears beneath it instead of sitting centered on it.
+  const beak = proj((3.8 + stretch * 2.0 + 4.4 + 0.5 * up) * fx, (3.8 + stretch * 2.0 + 4.4 + 0.5 * up) * fy, 9.6 + stretch * 1.2 + 5.2 * up);
+  const footL = proj(-1.8 * fx - 4.7 * rx, -1.8 * fy - 4.7 * ry, -0.4);
+  const footR = proj(-1.8 * fx + 4.7 * rx, -1.8 * fy + 4.7 * ry, -0.4);
+  // Show both eyes and beak across all front, diagonal, and sideways headings; hide only when walking away.
   const away = fy < -0.78;
   const faceFront = fy >= -0.72;
-  const eyeLVis = (eyeDist * fy - eyeSpread * ry) > -3.4;
-  const eyeRVis = (eyeDist * fy + eyeSpread * ry) > -3.4;
-  const beakVis = (3.6 * fy) > -3.2;
-  return { fx, fy, tail, chest, head, eyeL, eyeR, beak, footL, footR, away, faceFront, eyeLOp: away ? 0 : (eyeLVis ? 1 : 0), eyeROp: away ? 0 : (eyeRVis ? 1 : 0), beakOp: away ? 0 : (beakVis ? 1 : 0) };
+  return { fx, fy, tail, chest, head, eyeL, eyeR, beak, footL, footR, away, faceFront, eyeLOp: away ? 0 : 1, eyeROp: away ? 0 : 1, beakOp: away ? 0 : 1 };
 }
 
 function pickTarget(from, sw, sh, scale, r = Math.random, avoid = null, avoidDist = 0) {
@@ -97,7 +96,7 @@ function initCaches() {
   const mkOval = (w, h) => { const bp = K.UIBezierPath.bezierPathWithOvalInRect_([-w / 2, -h / 2, w, h]); return { bp, cg: bp.CGPath() }; };
   const mkP = fn => { const bp = K.UIBezierPath.bezierPath(); fn(bp); return { bp, cg: bp.CGPath() }; };
   P = {
-    shadow: mkOval(19, 10), eye: mkDot(2.9), beak: mkDot(4.7), foot: mkDot(3.9),
+    shadow: mkOval(19, 10), eye: mkDot(3.3), beak: mkDot(5.3), foot: mkDot(4.2),
     mud: mkP(p => { p.moveToPoint_([0, 0]); p.addLineToPoint_([3.8, -1.6]); p.moveToPoint_([0, 0]); p.addLineToPoint_([4.4, 0]); p.moveToPoint_([0, 0]); p.addLineToPoint_([3.8, 1.6]); }),
     honkTail: mkP(p => { p.moveToPoint_([20, 21]); p.addLineToPoint_([24, 26]); p.addLineToPoint_([28, 21]); p.closePath(); }),
     honkMask: (() => { const bp = K.UIBezierPath.bezierPathWithRect_([20.5, 19, 7, 3.5]); return { bp, cg: bp.CGPath() }; })(),
@@ -171,7 +170,7 @@ function buildGoose(index) {
   const eyeL = dot(wobble, P.eye, cg(BLACK));
   const eyeR = dot(wobble, P.eye, cg(BLACK));
   const beak = dot(wobble, P.beak, cg(ORANGE));
-  body.setZPosition_(2); neck.setZPosition_(3); eyeL.setZPosition_(4); eyeR.setZPosition_(4); beak.setZPosition_(5);
+  body.setZPosition_(2); neck.setZPosition_(3); beak.setZPosition_(4); eyeL.setZPosition_(5); eyeR.setZPosition_(5);
   footL.setZPosition_(1); footR.setZPosition_(1);
   root.addSublayer_(wobble);
   return { index, root, wobble, footL, footR, body, neck, eyeL, eyeR, beak, pos: [0, 0], angle: 0.7, stretch: 0, lastAngle: null, lastStretch: null, carrying: false, justDropped: false, droppedAt: null, gait: "idle", colorsOn: null, lastScale: null, paused: false, dead: false };
@@ -188,7 +187,7 @@ function applyPose(g, angle, stretch, animate) {
     g.footL.setPosition_(q.footL); g.footR.setPosition_(q.footR);
     g.eyeL.setOpacity_(q.eyeLOp); g.eyeR.setOpacity_(q.eyeROp); g.beak.setOpacity_(q.beakOp);
     const front = q.faceFront ? 3 : 1;
-    g.neck.setZPosition_(front); g.eyeL.setZPosition_(front + 1); g.eyeR.setZPosition_(front + 1); g.beak.setZPosition_(front + 2);
+    g.neck.setZPosition_(front); g.beak.setZPosition_(front + 1); g.eyeL.setZPosition_(front + 2); g.eyeR.setZPosition_(front + 2);
   };
   if (animate) turnAnim(run); else noAnim(run);
 }

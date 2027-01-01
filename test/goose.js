@@ -22,7 +22,16 @@ assert.strictEqual(front.faceFront, true);
 assert.strictEqual(front.eyeLOp, 1);
 assert.strictEqual(front.eyeROp, 1);
 assert.strictEqual(front.beakOp, 1);
-assert.ok(Math.abs(front.eyeL[0] - front.eyeR[0]) > 2.5);
+assert.ok(Math.abs(front.eyeL[0] - front.eyeR[0]) > 4.5);
+
+for (const ang of [0, 0.68, 2.42, Math.PI, -0.65]) {
+  const q = api.poseForHeading(ang, 0);
+  assert.strictEqual(q.eyeLOp, 1, `eyeL hidden at ${ang}`);
+  assert.strictEqual(q.eyeROp, 1, `eyeR hidden at ${ang}`);
+  assert.strictEqual(q.beakOp, 1, `beak hidden at ${ang}`);
+}
+const side = api.poseForHeading(0, 0);
+assert.ok(Math.abs(side.eyeL[1] - side.eyeR[1]) > 3.5, "sideways eyes should stack vertically");
 
 const away = api.poseForHeading(-Math.PI / 2, 0);
 assert.strictEqual(away.away, true);
