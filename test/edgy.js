@@ -29,7 +29,14 @@ assert.deepStrictEqual(Array.from(blank), [0.76, 0.89, 1.0]);
 
 // Base64 decode roundtrip
 const sample = [0, 127, 255, 10, 20, 30];
-const decoded = Array.from(ctx.decodeB64(Buffer.from(sample).toString("base64")));
-assert.deepStrictEqual(decoded, sample);
+assert.deepStrictEqual(Array.from(ctx.decodeB64(Buffer.from(sample).toString("base64"))), sample);
+
+// Hex colour parser: 6-digit, 3-digit, no hash, invalid -> fallback
+const approx = (a, b) => a.every((v, i) => Math.abs(v - b[i]) < 0.01);
+assert(approx(ctx.parseHex("#5AC8FF"), [0x5a / 255, 0xc8 / 255, 1]));
+assert(approx(ctx.parseHex("f0a"), [1, 0, 0xaa / 255]));
+assert(approx(ctx.parseHex("FF8800"), [1, 0x88 / 255, 0]));
+assert.deepStrictEqual(Array.from(ctx.parseHex("not-a-color")), [0.76, 0.89, 1.0]);
+assert.deepStrictEqual(Array.from(ctx.parseHex("")), [0.76, 0.89, 1.0]);
 
 console.log("edgy pure logic tests passed");

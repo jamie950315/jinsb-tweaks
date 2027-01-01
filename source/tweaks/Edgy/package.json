@@ -3,15 +3,22 @@
  "name": "Edgy",
  "version": "0.1.0",
  "author": "Jamie",
- "description": "收到通知橫幅時，沿著螢幕圓角邊緣跑出該 App 圖示主題色的流光特效（致敬 3Edgy5Me）。",
+ "description": "收到通知橫幅或鎖定畫面通知時，沿著螢幕圓角邊緣跑出該 App 圖示主題色的流光特效（致敬 3Edgy5Me）。",
  "section": "Notifications",
  "prefs": [
   { "kind": "note", "title": "外觀與動畫" },
   { "key": "style", "title": "光效樣式", "kind": "choice", "default": "Chase", "options": ["Chase", "Glow", "Rainbow"] },
   { "key": "width", "title": "線條寬度（pt）", "kind": "slider", "min": 2, "max": 8, "step": 0.5, "default": 4 },
   { "key": "seconds", "title": "動畫秒數", "kind": "slider", "min": 1, "max": 5, "step": 0.5, "default": 2 },
-  { "kind": "note", "title": "顏色與預覽" },
+  { "key": "repeat", "title": "重複次數", "kind": "slider", "min": 1, "max": 3, "step": 1, "default": 1 },
+  { "key": "glow", "title": "柔光強度（%）", "kind": "slider", "min": 0, "max": 100, "step": 10, "default": 70 },
+  { "key": "opacity", "title": "亮度（%）", "kind": "slider", "min": 20, "max": 100, "step": 5, "default": 100 },
+  { "kind": "note", "title": "顏色與配色" },
   { "key": "appcolor", "title": "使用 App 圖示顏色", "kind": "switch", "default": true },
+  { "key": "color", "title": "自訂色碼（關閉 App 圖示顏色時使用）", "kind": "text", "default": "#5AC8FF" },
+  { "key": "palette", "title": "彩虹配色", "kind": "choice", "default": "Rainbow", "options": ["Rainbow", "Sunset", "Ocean", "Neon"] },
+  { "kind": "note", "title": "顯示時機與預覽" },
+  { "key": "lock", "title": "鎖定畫面也顯示", "kind": "switch", "default": true },
   { "key": "preview", "title": "切換以預覽一次效果", "kind": "switch", "default": false }
  ]
 }
