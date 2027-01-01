@@ -1,0 +1,14 @@
+{
+ "id": "dev.0ruka.instagramlite",
+ "name": "Instagram Lite",
+ "version": "0.1.0",
+ "author": "Jamie",
+ "description": "擋掉 Instagram 動態、Reels、限動與探索頁的廣告。",
+ "section": "Apps",
+ "app": "com.burbn.instagram",
+ "prefs": [
+  { "key": "noads", "title": "擋廣告", "kind": "switch", "default": true },
+  { "key": "noshop", "title": "隱藏 Reels 購物入口", "kind": "switch", "default": false },
+  { "kind": "note", "title": "開啟 Instagram 後先注入，再下拉更新。已經載入的限動廣告可能還會出現。" }
+ ]
+}

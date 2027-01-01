@@ -1,0 +1,17 @@
+{
+ "name": "Jamie tweaks",
+ "description": "App 擋廣告 tweak",
+ "packages": [
+  {
+   "id": "dev.0ruka.instagramlite",
+   "name": "Instagram Lite",
+   "version": "0.1.0",
+   "author": "Jamie",
+   "description": "擋掉 Instagram 動態、Reels、限動與探索頁的廣告。",
+   "section": "Apps",
+   "app": "com.burbn.instagram",
+   "file": "packages/dev.0ruka.instagramlite-0.1.0.json",
+   "sha256": "5b5c9de7f3d8cf311e45c624e457f0f218702d2d1da5bb4766e12de49dc472be"
+  }
+ ]
+}
