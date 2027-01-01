@@ -1,0 +1,23 @@
+{
+  "id": "dev.0ruka.flurry",
+  "name": "Flurry",
+  "version": "0.1.0",
+  "author": "Jamie",
+  "description": "在螢幕上落下雪花、細雨、櫻花、螢火蟲或煙火，全程交由 Core Animation 渲染，支援背景顯示、風向、大小、速度與自訂顏色。",
+  "section": "Fun",
+  "prefs": [
+    { "kind": "note", "title": "樣式" },
+    { "key": "style", "title": "粒子樣式", "kind": "choice", "default": "Snow", "options": ["Snow", "Rain", "Sakura", "Fireflies", "Fireworks"] },
+    { "key": "color", "title": "自訂顏色（HEX 如 #FFFFFF，留空用預設）", "kind": "text", "default": "" },
+    { "kind": "note", "title": "外觀與動態" },
+    { "key": "amount", "title": "粒子數量（%）", "kind": "slider", "min": 10, "max": 200, "step": 10, "default": 100 },
+    { "key": "size", "title": "粒子大小（%）", "kind": "slider", "min": 50, "max": 200, "step": 10, "default": 100 },
+    { "key": "speed", "title": "移動速度（%）", "kind": "slider", "min": 30, "max": 200, "step": 10, "default": 100 },
+    { "key": "wind", "title": "風向與風力（負值向左）", "kind": "slider", "min": -100, "max": 100, "step": 5, "default": 15 },
+    { "key": "opacity", "title": "透明度（%）", "kind": "slider", "min": 20, "max": 100, "step": 5, "default": 85 },
+    { "kind": "note", "title": "顯示時機與層級" },
+    { "key": "where", "title": "顯示位置", "kind": "choice", "default": "Front", "options": ["Front", "Home"] },
+    { "key": "lock", "title": "鎖定畫面也顯示", "kind": "switch", "default": true },
+    { "key": "apps", "title": "在 App 裡也顯示", "kind": "switch", "default": false }
+  ]
+}
