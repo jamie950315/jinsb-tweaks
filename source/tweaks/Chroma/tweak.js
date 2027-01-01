@@ -14,6 +14,16 @@ const PALETTES = {
 };
 
 const clamp = (v, lo, hi, fb) => { const n = Number(v); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : fb; };
+const GLOW_STOPS = [
+  { span: 0.04, blur: 0.18, alpha: 0.88 },
+  { span: 0.10, blur: 0.34, alpha: 0.66 },
+  { span: 0.20, blur: 0.56, alpha: 0.42 },
+];
+const glowRings = (width, glow, strength) => {
+  const g = Math.max(0, Number(glow) || 0), s = clamp(strength, 0.1, 1, 0.7);
+  if (g <= 0) return [];
+  return GLOW_STOPS.map(st => ({ extra: g * st.span, borderWidth: width + g * st.span, shadowRadius: Math.max(1, g * st.blur), opacity: st.alpha * s }));
+};
 const has = (o, sel) => !!o && !!o.respondsToSelector_(sel);
 const same = (a, b) => !!a && !!b && !!a.isEqual_(b);
 const classHas = (name, sel) => { const c = cls(name); return !!c && !!c.instancesRespondToSelector_(sel); };
@@ -42,7 +52,8 @@ const cfg = () => {
     width: clamp(pref("width"), 1, 6, 2),
     opacity: clamp(pref("opacity"), 20, 100, 100) / 100,
     inset: clamp(pref("inset"), 0, 6, 0),
-    glow: clamp(pref("glow"), 0, 20, 0),
+    glow: clamp(pref("glow"), 0, 20, 8),
+    glowstrength: clamp(pref("glowstrength"), 10, 100, 70) / 100,
     speed: clamp(pref("speed"), 0, 10, 4),
     reverse: !!pref("reverse"),
     style,
@@ -264,25 +275,40 @@ function ensureEdge() {
   whenGone(window, "setHidden:", 1);
   const host = cls("CALayer").layer(); host.setFrame_([0, 0, W, H]); host.setMasksToBounds_(true);
   const grad = cls("CAGradientLayer").layer(); grad.setType_("conic"); grad.setStartPoint_([0.5, 0.5]); grad.setEndPoint_([0.5, 0]);
-  const mask = cls("CALayer").layer();
+  const mask = cls("CALayer").layer(); mask.setFrame_([0, 0, W, H]);
+  // Glow rings sit beneath the crisp line inside the same mask layer (zero extra windows/gradients).
+  const glowLayers = GLOW_STOPS.map(() => { const gl = cls("CALayer").layer(); mask.addSublayer_(gl); return gl; });
+  const line = cls("CALayer").layer(); mask.addSublayer_(line);
   host.setMask_(mask); host.addSublayer_(grad); vc.view().layer().addSublayer_(host);
-  return (edge = { window, vc, host, grad, mask, scene, W, H });
+  return (edge = { window, vc, host, grad, mask, line, glowLayers, scene, W, H });
 }
 function applyEdge(c) {
   if (!on || !c.edge) { if (edge) { edge.grad.removeAnimationForKey_(EDGE_ANIM); edge.window.setHidden_(true); } return; }
   const e = ensureEdge(); if (!e) return;
-  const { W, H, host, grad, mask, window, scene } = e;
+  const { W, H, host, grad, mask, line, glowLayers, window, scene } = e;
   const r = concentricRadius(screenCornerRadius(scene, window), c.inset);
   const side = Math.ceil(Math.hypot(W, H)) + 4, wcg = whiteCG(), pal = paletteColors(c, 1);
   const toAngle = c.reverse ? -Math.PI * 2 : Math.PI * 2;
+  const rings = glowRings(c.width, c.glow, c.glowstrength);
   noImplicit(() => {
     window.setFrame_([0, 0, W, H]); host.setFrame_([0, 0, W, H]); host.setOpacity_(c.opacity);
     grad.setFrame_([(W - side) / 2, (H - side) / 2, side, side]); grad.setColors_(pal.colors);
-    mask.setFrame_([c.inset, c.inset, Math.max(0, W - c.inset * 2), Math.max(0, H - c.inset * 2)]);
-    mask.setCornerRadius_(r); mask.setCornerCurve_("continuous");
-    mask.setBorderWidth_(c.width); mask.setBorderColor_(wcg);
-    if (c.glow > 0) { mask.setShadowColor_(wcg); mask.setShadowOpacity_(0.95); mask.setShadowOffset_([0, 0]); mask.setShadowRadius_(c.glow); }
-    else { mask.setShadowOpacity_(0); mask.setShadowRadius_(0); }
+    mask.setFrame_([0, 0, W, H]);
+    for (let i = 0; i < glowLayers.length; i++) {
+      const gl = glowLayers[i], ring = rings[i];
+      if (!ring) { gl.setOpacity_(0); gl.setHidden_(true); continue; }
+      const shift = c.inset > 0 ? Math.min(c.inset, ring.extra / 2) : 0;
+      const off = c.inset - shift;
+      gl.setHidden_(false);
+      gl.setFrame_([off, off, Math.max(0, W - off * 2), Math.max(0, H - off * 2)]);
+      gl.setCornerRadius_(r + shift); gl.setCornerCurve_("continuous");
+      gl.setBorderWidth_(ring.borderWidth); gl.setBorderColor_(wcg);
+      gl.setShadowColor_(wcg); gl.setShadowOpacity_(1); gl.setShadowOffset_([0, 0]);
+      gl.setShadowRadius_(ring.shadowRadius); gl.setOpacity_(ring.opacity);
+    }
+    line.setFrame_([c.inset, c.inset, Math.max(0, W - c.inset * 2), Math.max(0, H - c.inset * 2)]);
+    line.setCornerRadius_(r); line.setCornerCurve_("continuous");
+    line.setBorderWidth_(c.width); line.setBorderColor_(wcg);
     grad.removeAnimationForKey_(EDGE_ANIM);
     if (!pal.solid && c.speed > 0) grad.addAnimation_forKey_(makeAnim("transform.rotation.z", 0, toAngle, cycleDuration(c.speed)), EDGE_ANIM);
     window.setHidden_(false);
