@@ -1,7 +1,7 @@
 // Chroma for jinsb, iOS 27: adjustable rainbow screen edge glow and home bar.
 // Homage to Edge and ChromaHomeBarX. All motion runs on the render server via Core Animation
 // (low preferredFrameRateRange, zero repeating timers, hooks defer heavy work via one-shot after).
-const VERSION = "0.1.0";
+const VERSION = "0.1.1";
 const FPS_RANGE = [10, 20, 15], REPEAT_FOREVER = 1e9, WINDOW_LEVEL = 100000000, BAR_TAG = 0x43485201;
 const EDGE_ANIM = "chroma.edge", BAR_ANIM = "chroma.bar", DEFAULT_COLORS = "#00E5FF,#7C4DFF,#FF4081";
 const PILL_CLASSES = ["MTLumaDodgePillView", "MTStaticColorPillView", "CSAlwaysOnHomeAffordancePillView"];
@@ -61,6 +61,7 @@ const cfg = () => {
     vivid: clamp(pref("vivid"), 30, 100, 90) / 100,
     bar: pref("bar") !== false,
     barspeed: clamp(pref("barspeed"), 0, 10, 4),
+    lock: pref("lock") !== false,
   };
 };
 
@@ -114,6 +115,13 @@ function noImplicit(fn) {
   try { fn(); } finally { CAT.commit(); }
 }
 
+// ---- Lock state ----
+let lockMgr = null;
+function isLocked() {
+  if (!lockMgr) { const c = cls("SBLockScreenManager"); lockMgr = has(c, "sharedInstance") ? c.sharedInstance() : null; }
+  return has(lockMgr, "isUILocked") && !!lockMgr.isUILocked();
+}
+
 // ---- Home bar pills ----
 let pills = [], pending = [], flushScheduled = false, on = true;
 
@@ -145,6 +153,21 @@ function restorePillLook(entry) {
   });
   entry.saved = null;
 }
+// The lock screen has its own bar, separate from the one in apps, so it needs no lock event.
+function onLockScreen(pill) {
+  const holder = cls("CSHomeAffordanceView");
+  for (let v = pill.superview(), i = 0; holder && v && i < 6; v = v.superview(), i++) if (v.isKindOfClass_(holder)) return true;
+  return false;
+}
+function detachEntry(entry) {
+  entry.grad.removeAnimationForKey_(BAR_ANIM);
+  entry.host.removeFromSuperview(); restorePillLook(entry);
+}
+function dropLockPills() {
+  const keep = [];
+  for (let i = 0; i < pills.length; i++) try { if (onLockScreen(pills[i].view)) detachEntry(pills[i]); else keep.push(pills[i]); } catch (_) {}
+  pills = keep;
+}
 function styleBarEntry(entry, c, pal) {
   const b = entry.view.bounds(), w = Math.max(Number(b[2]) || 0, 120), h = Math.max(Number(b[3]) || 0, 5), cycleW = w * 3;
   noImplicit(() => {
@@ -161,6 +184,8 @@ function styleBarEntry(entry, c, pal) {
 function attachPill(pill, c, pal) {
   if (!pill || !has(pill, "layer") || !has(pill, "bounds")) return;
   try {
+    // Without a superview yet, didMoveToWindow queues the pill again once its place is known.
+    if (!c.lock && (!pill.superview() || onLockScreen(pill))) return;
     let entry = null;
     for (let i = 0; i < pills.length; i++) if (same(pills[i].view, pill)) { entry = pills[i]; break; }
     if (!entry) {
@@ -208,10 +233,7 @@ function prunePills() {
 }
 function clearBars() {
   pending = [];
-  for (let i = 0; i < pills.length; i++) try {
-    pills[i].grad.removeAnimationForKey_(BAR_ANIM);
-    pills[i].host.removeFromSuperview(); restorePillLook(pills[i]);
-  } catch (_) {}
+  for (let i = 0; i < pills.length; i++) try { detachEntry(pills[i]); } catch (_) {}
   pills = [];
   for (let ci = 0; ci < PILL_CLASSES.length; ci++) {
     if (!cls(PILL_CLASSES[ci])) continue;
@@ -222,6 +244,7 @@ function clearBars() {
 function applyBars(c) {
   prunePills();
   if (!on || !c.bar) return clearBars();
+  if (!c.lock) dropLockPills();
   const pal = paletteColors(c, 2);
   for (let ci = 0; ci < PILL_CLASSES.length; ci++) {
     if (!cls(PILL_CLASSES[ci])) continue;
@@ -289,6 +312,7 @@ function applyEdge(c) {
   const r = concentricRadius(screenCornerRadius(scene, window), c.inset);
   const side = Math.ceil(Math.hypot(W, H)) + 4, wcg = whiteCG(), pal = paletteColors(c, 1);
   const toAngle = c.reverse ? -Math.PI * 2 : Math.PI * 2;
+  const hide = !c.lock && isLocked();
   const rings = glowRings(c.width, c.glow, c.glowstrength);
   noImplicit(() => {
     window.setFrame_([0, 0, W, H]); host.setFrame_([0, 0, W, H]); host.setOpacity_(c.opacity);
@@ -311,7 +335,18 @@ function applyEdge(c) {
     line.setBorderWidth_(c.width); line.setBorderColor_(wcg);
     grad.removeAnimationForKey_(EDGE_ANIM);
     if (!pal.solid && c.speed > 0) grad.addAnimation_forKey_(makeAnim("transform.rotation.z", 0, toAngle, cycleDuration(c.speed)), EDGE_ANIM);
-    window.setHidden_(false);
+    window.setHidden_(hide);
+  });
+}
+// Locking or unlocking only hides or shows the finished overlay, so it costs a few messages.
+let lockQueued = false;
+function lockChanged() {
+  if (lockQueued) return;
+  lockQueued = true;
+  after(0.02, () => {
+    lockQueued = false;
+    if (!on || !edge || pref("edge") === false) return;
+    try { edge.window.setHidden_(pref("lock") === false && isLocked()); } catch (e) { warnOnce("lock", String(e)); }
   });
 }
 function removeEdge() {
@@ -337,6 +372,8 @@ if (typeof cls === "function") {
     if (!classHas(name, "didMoveToWindow")) return;
     hook(name, "didMoveToWindow", (self, orig) => { orig(); if (on) try { if (self.window()) queuePill(self); } catch (_) {} });
   });
+  if (classHas("SBLockScreenManager", "_setUILocked:")) hook("SBLockScreenManager", "_setUILocked:", (self, orig) => { orig(); if (on) lockChanged(); });
+  else warnOnce("lock-hook", "SBLockScreenManager _setUILocked: unavailable");
   onPrefs(applyAll);
   onSwitch(v => { on = !!v; if (!on) { clearBars(); removeEdge(); return; } applyAll(); });
   applyAll();

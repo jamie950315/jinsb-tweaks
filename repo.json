@@ -15,12 +15,12 @@
   {
    "id": "dev.0ruka.chroma",
    "name": "Chroma",
-   "version": "0.1.0",
+   "version": "0.1.1",
    "author": "Jamie",
    "description": "讓螢幕邊緣與底部主畫面指示條流動彩色漸層，支援自訂配色、寬度、內縮、柔光與獨立速度。",
    "section": "Appearance",
-   "file": "packages/dev.0ruka.chroma-0.1.0.json",
-   "sha256": "88d33dc20750581e0aac819beb7e7df66035ec443e6304ff3a0c91ed07cbf2d6"
+   "file": "packages/dev.0ruka.chroma-0.1.1.json",
+   "sha256": "4718738909ad8a60f41301ef0cbb7ebeb01ae122e1628b1845d93fec43f1dd04"
   },
   {
    "id": "dev.0ruka.edgy",

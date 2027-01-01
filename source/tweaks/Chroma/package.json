@@ -1,7 +1,7 @@
 {
   "id": "dev.0ruka.chroma",
   "name": "Chroma",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "author": "Jamie",
   "description": "讓螢幕邊緣與底部主畫面指示條流動彩色漸層，支援自訂配色、寬度、內縮、柔光與獨立速度。",
   "section": "Appearance",
@@ -21,6 +21,8 @@
     { "key": "vivid", "title": "預設風格飽和度（%）", "kind": "slider", "min": 30, "max": 100, "step": 5, "default": 90 },
     { "kind": "note", "title": "底部指示條" },
     { "key": "bar", "title": "啟用彩色底部指示條", "kind": "switch", "default": true },
-    { "key": "barspeed", "title": "指示條流動速度（0 為靜止）", "kind": "slider", "min": 0, "max": 10, "step": 1, "default": 4 }
+    { "key": "barspeed", "title": "指示條流動速度（0 為靜止）", "kind": "slider", "min": 0, "max": 10, "step": 1, "default": 4 },
+    { "kind": "note", "title": "顯示時機" },
+    { "key": "lock", "title": "鎖定畫面也顯示", "kind": "switch", "default": true }
   ]
 }
