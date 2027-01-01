@@ -1,0 +1,24 @@
+{
+  "id": "dev.0ruka.waves",
+  "name": "Waves",
+  "version": "0.1.0",
+  "author": "Jamie",
+  "description": "致敬 Mitsuha：播放音樂時在鎖定畫面底部顯示依專輯封面配色的半透明波浪。依播放狀態擺動，不會分析聲音。",
+  "section": "Lock Screen",
+  "prefs": [
+    { "kind": "note", "title": "外觀與動態" },
+    { "key": "style", "title": "波形樣式", "kind": "choice", "default": "Wave", "options": ["Wave", "Bars", "Line"] },
+    { "key": "height", "title": "高度（pt）", "kind": "slider", "min": 40, "max": 300, "step": 10, "default": 130 },
+    { "key": "strength", "title": "起伏（%）", "kind": "slider", "min": 20, "max": 150, "step": 10, "default": 100 },
+    { "key": "speed", "title": "速度（%）", "kind": "slider", "min": 30, "max": 200, "step": 10, "default": 100 },
+    { "key": "opacity", "title": "整體透明度（%）", "kind": "slider", "min": 10, "max": 100, "step": 5, "default": 55 },
+    { "key": "glow", "title": "亮線與柔光（%）", "kind": "slider", "min": 0, "max": 100, "step": 10, "default": 60 },
+    { "kind": "note", "title": "顏色" },
+    { "key": "artwork", "title": "使用專輯封面顏色", "kind": "switch", "default": true },
+    { "key": "color1", "title": "顏色 1（關閉封面色時使用）", "kind": "text", "default": "#38BDF8" },
+    { "key": "color2", "title": "顏色 2（關閉封面色時使用）", "kind": "text", "default": "#8B5CF6" },
+    { "kind": "note", "title": "顯示時機與預覽" },
+    { "key": "home", "title": "主畫面也顯示", "kind": "switch", "default": false },
+    { "key": "preview", "title": "切換以預覽 8 秒（含主畫面）", "kind": "switch", "default": false }
+  ]
+}
