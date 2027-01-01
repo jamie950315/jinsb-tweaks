@@ -15,12 +15,12 @@
   {
    "id": "dev.0ruka.chroma",
    "name": "Chroma",
-   "version": "0.1.1",
+   "version": "0.1.2",
    "author": "Jamie",
    "description": "讓螢幕邊緣與底部主畫面指示條流動彩色漸層，支援自訂配色、寬度、內縮、柔光與獨立速度。",
    "section": "Appearance",
-   "file": "packages/dev.0ruka.chroma-0.1.1.json",
-   "sha256": "4718738909ad8a60f41301ef0cbb7ebeb01ae122e1628b1845d93fec43f1dd04"
+   "file": "packages/dev.0ruka.chroma-0.1.2.json",
+   "sha256": "7b7db6204a8c1da702b39097d9454d00d99949534e6b8d53312d0f7860889778"
   },
   {
    "id": "dev.0ruka.edgy",
@@ -66,12 +66,12 @@
   {
    "id": "dev.0ruka.paddock",
    "name": "Pad Dock",
-   "version": "0.1.6",
+   "version": "0.1.7",
    "author": "Jamie",
    "description": "在 iPhone 上使用 iPad 的浮動 Dock，主畫面和 App 內都能用。提早放手也會留住 Dock。",
    "section": "Dock",
-   "file": "packages/dev.0ruka.paddock-0.1.6.json",
-   "sha256": "3f0efb2ad39512c3c574868d94446ae78de2b30c51f7e9fac713fdcdeed99810"
+   "file": "packages/dev.0ruka.paddock-0.1.7.json",
+   "sha256": "0caf5c79c95e0cbcd9d48dc63e8e7f34e7dbe9dacf6c749095ba15c8d8fc13e0"
   }
  ]
 }

@@ -1,7 +1,7 @@
 // Chroma for jinsb, iOS 27: adjustable rainbow screen edge glow and home bar.
 // Homage to Edge and ChromaHomeBarX. All motion runs on the render server via Core Animation
 // (low preferredFrameRateRange, zero repeating timers, hooks defer heavy work via one-shot after).
-const VERSION = "0.1.1";
+const VERSION = "0.1.2";
 const FPS_RANGE = [10, 20, 15], REPEAT_FOREVER = 1e9, WINDOW_LEVEL = 100000000, BAR_TAG = 0x43485201;
 const EDGE_ANIM = "chroma.edge", BAR_ANIM = "chroma.bar", DEFAULT_COLORS = "#00E5FF,#7C4DFF,#FF4081";
 const PILL_CLASSES = ["MTLumaDodgePillView", "MTStaticColorPillView", "CSAlwaysOnHomeAffordancePillView"];
@@ -65,7 +65,8 @@ const cfg = () => {
   };
 };
 
-// Bounded cache keeping UIColor objects alive alongside their CGColor proxies (performSelector: avoids raw JSPtr).
+// Bounded cache keeping UIColor objects alive alongside their CGColor, in the two forms jinsb needs: an object (cg) for
+// arrays such as setColors_, and a pointer (ptr) for setters that take a CGColorRef. Such a setter reads an object as NULL.
 // On device the autorelease pool drains between cross-process calls, so UIColor must stay referenced here.
 const colorCache = new Map(), MAX_COLORS = 128;
 function cachedColor(key, make) {
@@ -73,10 +74,10 @@ function cachedColor(key, make) {
   if (e) return e;
   if (colorCache.size >= MAX_COLORS) colorCache.delete(colorCache.keys().next().value);
   const ui = make(), cg = ui.performSelector_("CGColor");
-  e = { ui, cg }; colorCache.set(key, e);
+  e = { ui, cg, ptr: ui.CGColor() }; colorCache.set(key, e);
   return e;
 }
-const whiteCG = () => cachedColor("white", () => cls("UIColor").whiteColor()).cg;
+const whiteCG = () => cachedColor("white", () => cls("UIColor").whiteColor()).ptr;
 const hsbCG = (h, s, b) => cachedColor("hsb:" + h.toFixed(4) + ":" + s.toFixed(2) + ":" + b.toFixed(2),
   () => cls("UIColor").colorWithHue_saturation_brightness_alpha_(h, s, b, 1)).cg;
 const rgbCG = ([r, g, b]) => cachedColor("rgb:" + r.toFixed(3) + ":" + g.toFixed(3) + ":" + b.toFixed(3),

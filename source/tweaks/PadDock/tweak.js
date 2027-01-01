@@ -3,7 +3,7 @@
 //
 // A hook makes SpringBoard wait for this script, and the dock lays itself out while folders and apps open, so hooks there
 // disturb those animations. The only one in here runs once, when a finger is lifted. always() costs nothing.
-const VERSION = "0.1.6";
+const VERSION = "0.1.7";
 const DOCK = "SBFloatingDockController", LIBRARY_KEY = "SBAppLibraryInDockEnabled";
 const has = (obj, sel) => !!obj && !!obj.respondsToSelector_(sel);
 const ask = (obj, sel) => has(obj, sel) ? obj[sel]() : null;
@@ -75,11 +75,19 @@ function homeScene() {
   for (const w of windows) if (String(w.class()) === "SBHomeScreenWindow" && w.windowScene()) return w.windowScene();
   return null;
 }
+// A dock an earlier start of this script made and put away. SpringBoard refuses a second one, so it is used again.
+function leftDock() {
+  for (const view of views("SBFloatingDockView")) {
+    const dock = ask(ask(view.window(), "rootViewController"), "delegate");
+    if (dock && String(dock.class()) === DOCK) return dock;
+  }
+  return null;
+}
 function find() {
   const scene = homeScene(), context = ask(ask(scene, "delegate"), "_sbWindowSceneContext"), home = ask(scene, "homeScreenController");
   const list = shared("SBIconController").iconManager().rootFolderController().dockListView(), stock = list && list.superview();
   if (!home || !stock || !has(context, "setFloatingDockController:")) throw new Error("this iOS has no place for the dock");
-  return { scene, context, home, stock, dock: context.floatingDockController() };
+  return { scene, context, home, stock, dock: context.floatingDockController() || leftDock() };
 }
 function make() {
   const empty = cls(DOCK).alloc(), { scene, home } = ui;

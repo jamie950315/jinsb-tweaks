@@ -1,7 +1,7 @@
 {
   "id": "dev.0ruka.chroma",
   "name": "Chroma",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "author": "Jamie",
   "description": "讓螢幕邊緣與底部主畫面指示條流動彩色漸層，支援自訂配色、寬度、內縮、柔光與獨立速度。",
   "section": "Appearance",
