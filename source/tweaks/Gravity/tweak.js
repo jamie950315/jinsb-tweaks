@@ -16,10 +16,10 @@ const cfg = () => ({
   limit: numPref("limit", 20, 5, 60),
 });
 
-let on = true, ready = false, hooked = false, active = false, ending = false;
+let on = true, ready = false, hooked = false, active = false, ending = false, triggerQueued = false;
 let runId = 0, ticks = 0, startedAt = 0, stopTimer = null, motion = null, lastG = null;
 let target = null, recognizer = null, hostView = null, overlay = null, overlayWin = null;
-let session = null;
+let session = null, hiddenViews = [];
 
 function homeWindow() {
   for (const w of cls("UIApplication").sharedApplication().windows())
@@ -80,52 +80,76 @@ function getOverlay(win) {
   return overlay;
 }
 
+function restoreHidden() {
+  const views = hiddenViews;
+  hiddenViews = [];
+  for (const v of views) { try { v.setHidden_(false); } catch (e) {} }
+}
 function startGravity() {
   if (!on || active || ending) return;
   const win = homeWindow(), rf = rootFolder();
   if (!isHomeClear(win, rf)) return;
   const list = ask(rf, "currentIconListView");
   if (!list || ask(list, "isHidden")) return;
-  const srcViews = list.subviews()
-    .filter(v => !ask(v, "isHidden") && v.alpha() >= 0.05 && v.frame()[2] >= 10 && v.frame()[3] >= 10)
-    .sort((a, b) => b.frame()[2] * b.frame()[3] - a.frame()[2] * a.frame()[3]); // widgets behind icons
-  if (!srcViews.length) return;
+  const entries = [];
+  for (const v of list.subviews()) {
+    if (ask(v, "isHidden") || v.alpha() < 0.05) continue;
+    const f = v.frame();
+    if (f[2] < 10 || f[3] < 10) continue;
+    // Leave widgets visible in place: snapshotViewAfterScreenUpdates: misses hosted widget content.
+    const ic = ask(v, "icon");
+    if (ic && ask(ic, "isWidgetIcon")) continue;
+    entries.push({ v, f });
+  }
+  if (!entries.length) return;
 
-  const c = cfg(), ov = getOverlay(win), snaps = [];
-  for (const v of srcViews) {
-    const snap = has(v, "snapshotViewAfterScreenUpdates:") ? v.snapshotViewAfterScreenUpdates_(false) : null;
+  const c = cfg(), ov = getOverlay(win), snaps = [], srcIcons = [];
+  for (const e of entries) {
+    // Snapshot the icon image view so labels below SBIconView.bounds are not clipped mid-glyph.
+    const img = ask(e.v, "_iconImageView") || ask(e.v, "iconImageView");
+    const snapSrc = img || e.v;
+    const snap = has(snapSrc, "snapshotViewAfterScreenUpdates:") ? snapSrc.snapshotViewAfterScreenUpdates_(false) : null;
     if (!snap) continue;
-    const rect = v.convertRect_toView_(v.bounds(), win);
+    const rect = img ? img.convertRect_toView_(img.bounds(), win) : list.convertRect_toView_(e.f, win);
     snap.setFrame_(rect);
     snap.setUserInteractionEnabled_(false);
     ov.addSubview_(snap);
     snaps.push({ view: snap, center: [rect[0] + rect[2] / 2, rect[1] + rect[3] / 2] });
+    srcIcons.push(e.v);
   }
   if (!snaps.length) return;
-  ov.setHidden_(false);
 
-  const views = snaps.map(it => it.view), anim = cls("UIDynamicAnimator").alloc().initWithReferenceView_(ov);
-  const grav = cls("UIGravityBehavior").alloc().initWithItems_(views), col = cls("UICollisionBehavior").alloc().initWithItems_(views);
-  const body = cls("UIDynamicItemBehavior").alloc().initWithItems_(views);
-  const tInset = has(win, "safeAreaInsets") ? Math.max(0, win.safeAreaInsets()[0] - 8) : 0;
-  grav.setGravityDirection_([0, c.strength]);
-  col.setTranslatesReferenceBoundsIntoBoundaryWithInsets_([tInset, 0, bottomInset(win), 0]);
-  body.setElasticity_(c.bounce); body.setFriction_(0.35); body.setResistance_(0.08);
-  body.setAngularResistance_(0.12); body.setAllowsRotation_(true);
-  anim.addBehavior_(grav); anim.addBehavior_(col); anim.addBehavior_(body);
+  try {
+    ov.setHidden_(false);
+    const views = snaps.map(it => it.view), anim = cls("UIDynamicAnimator").alloc().initWithReferenceView_(ov);
+    const grav = cls("UIGravityBehavior").alloc().initWithItems_(views), col = cls("UICollisionBehavior").alloc().initWithItems_(views);
+    const body = cls("UIDynamicItemBehavior").alloc().initWithItems_(views);
+    const tInset = has(win, "safeAreaInsets") ? Math.max(0, win.safeAreaInsets()[0] - 8) : 0;
+    grav.setGravityDirection_([0, c.strength]);
+    col.setTranslatesReferenceBoundsIntoBoundaryWithInsets_([tInset, 0, bottomInset(win), 0]);
+    body.setElasticity_(c.bounce); body.setFriction_(0.35); body.setResistance_(0.08);
+    body.setAngularResistance_(0.12); body.setAllowsRotation_(true);
+    anim.addBehavior_(grav); anim.addBehavior_(col); anim.addBehavior_(body);
 
-  // Small random push and spin so the icons peel loose rather than dropping flat.
-  for (const it of snaps) {
-    body.addLinearVelocity_forItem_([(Math.random() - 0.5) * 180, -Math.random() * 140], it.view);
-    body.addAngularVelocity_forItem_((Math.random() - 0.5) * 4.5, it.view);
+    // Small random push and spin so the icons peel loose rather than dropping flat.
+    for (const it of snaps) {
+      body.addLinearVelocity_forItem_([(Math.random() - 0.5) * 180, -Math.random() * 140], it.view);
+      body.addAngularVelocity_forItem_((Math.random() - 0.5) * 4.5, it.view);
+    }
+
+    for (const v of srcIcons) {
+      whenGone(v, "setHidden:", 0);
+      hiddenViews.push(v);
+      v.setHidden_(true);
+    }
+    runId += 1; active = true; ticks = 0; startedAt = Date.now(); lastG = [0, c.strength];
+    session = { id: runId, win, rf, animator: anim, gravity: grav, items: snaps, page: ask(rf, "currentPageIndex"), limit: c.limit, strength: c.strength, tilt: c.tilt };
+    startMotion(c.tilt);
+    startLoop(runId);
+  } catch (e) {
+    stopGravity(true);
+    throw e;
   }
-
-  whenGone(list, "setHidden:", 0);
-  list.setHidden_(true);
-  runId += 1; active = true; ticks = 0; startedAt = Date.now(); lastG = [0, c.strength];
-  session = { id: runId, win, rf, list, animator: anim, gravity: grav, items: snaps, page: ask(rf, "currentPageIndex"), limit: c.limit, strength: c.strength, tilt: c.tilt };
-  startMotion(c.tilt);
-  startLoop(runId);
 }
 
 function startMotion(wantTilt) {
@@ -201,26 +225,29 @@ function stopGravity(instant) {
   const s = session;
   stopLoop(); stopMotion();
   active = false; session = null; lastG = null;
-  if (!s) { if (instant) { runId += 1; clearOverlay(); ending = false; } return; }
-  const id = s.id;
-  try { s.animator.removeAllBehaviors(); } catch (e) {}
-  if (instant) {
-    runId += 1;
-    try { s.list.setHidden_(false); clearOverlay(); } catch (e) {}
-    ending = false;
+  if (s) { try { s.animator.removeAllBehaviors(); } catch (e) {} }
+  if (instant || !s) {
+    if (instant) {
+      runId += 1;
+      restoreHidden();
+      try { clearOverlay(); } catch (e) {}
+      ending = false;
+    }
     return;
   }
+  const id = s.id;
   ending = true;
   springBack(s, () => {
     try {
       if (runId !== id) return;
-      s.list.setHidden_(false);
+      restoreHidden();
       after(0.05, () => {
         try { if (runId === id) { clearOverlay(); ending = false; } } catch (e) { ending = false; }
       });
     } catch (e) {
       log("Gravity: cleanup", String(e));
-      try { s.list.setHidden_(false); clearOverlay(); } catch (_) {}
+      restoreHidden();
+      try { clearOverlay(); } catch (_) {}
       ending = false;
     }
   });
@@ -230,7 +257,14 @@ function toggle() { if (on) { if (active) stopGravity(false); else startGravity(
 function ensureHook() {
   if (hooked) return true;
   if (!cls(TARGET_CLS)) { log("Gravity: missing", TARGET_CLS); return false; }
-  hooked = hook(TARGET_CLS, TARGET_SEL, () => { try { if (on) toggle(); } catch (e) { log("Gravity: trigger", String(e)); } });
+  hooked = hook(TARGET_CLS, TARGET_SEL, () => {
+    if (!on || triggerQueued) return;
+    triggerQueued = true;
+    after(0.02, () => {
+      triggerQueued = false;
+      try { if (on) toggle(); } catch (e) { log("Gravity: trigger", String(e)); }
+    });
+  });
   if (!hooked) log("Gravity: could not hook", TARGET_CLS, TARGET_SEL);
   return hooked;
 }
@@ -253,7 +287,7 @@ function attachRecognizer() {
 }
 function apply() {
   try {
-    if (!on) { stopGravity(true); detachRecognizer(); return; }
+    if (!on) { triggerQueued = false; stopGravity(true); detachRecognizer(); return; }
     if (!ensureHook()) return;
     if (active) stopGravity(true);
     if (!attachRecognizer()) return after(1, () => { if (on && !recognizer) apply(); });
