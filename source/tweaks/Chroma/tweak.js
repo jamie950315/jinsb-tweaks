@@ -36,11 +36,8 @@ const concentricRadius = (screenR, inset) => Math.max(0, (Number(screenR) || 0) 
 function fpsRange(fps, speed) {
   const s = clamp(speed, 0, 10, 0);
   if (s <= 0) return null;
-  const cap = Math.round(clamp(fps, 5, 30, 10));
-  // At default or lower fps, pick the lowest smooth rate for the current speed (~7.5 deg/frame at speed 4).
-  const autoPref = Math.max(5, Math.ceil(s * 1.5));
-  const pref = cap <= 10 ? Math.min(cap, autoPref) : cap;
-  const lo = Math.max(5, Math.min(pref, Math.floor(pref * 0.75)));
+  const pref = Math.round(clamp(fps, 5, 30, 10));
+  const lo = Math.max(5, Math.floor(pref * 0.75));
   return [lo, pref, pref];
 }
 
@@ -391,12 +388,13 @@ function clearBars() {
     for (let i = 0; i < found.length; i++) { const h = findBarHost(found[i]); if (h) try { h.removeFromSuperview(); } catch (_) {} }
   }
 }
-function applyBars(c, rs) {
+// scan: also look for pills in the view tree. Lock and app-switch events skip it, since new pills arrive through the hooks.
+function applyBars(c, rs, scan) {
   prunePills();
   if (!on || !c.bar) return clearBars();
   if (!c.lock) dropLockPills();
   const pal = paletteColors(c, 2);
-  for (let ci = 0; ci < PILL_CLASSES.length; ci++) {
+  for (let ci = 0; scan && ci < PILL_CLASSES.length; ci++) {
     if (!cls(PILL_CLASSES[ci])) continue;
     const found = views(PILL_CLASSES[ci]);
     for (let i = 0; i < found.length; i++) attachPill(found[i], c, pal, rs);
@@ -542,8 +540,7 @@ function queueRefresh() {
   refreshQueued = true;
   after(0.08, () => {
     refreshQueued = false;
-    if (!on) return;
-    applyAll();
+    if (on) applyAll(false);
   });
 }
 function removeEdge() {
@@ -551,10 +548,10 @@ function removeEdge() {
   try { edge.grad.removeAnimationForKey_(EDGE_ANIM); edge.anim = null; edge.host.removeFromSuperlayer(); edge.window.setHidden_(true); edge.window.setRootViewController_(null); } catch (_) {}
   edge = null;
 }
-function applyAll() {
+function applyAll(scan = true) {
   try {
     const c = cfg(), rs = runtimeState(c);
-    applyBars(c, rs);
+    applyBars(c, rs, scan);
     applyEdge(c, rs);
   } catch (e) { warnOnce("apply", String(e)); }
 }
@@ -584,7 +581,7 @@ if (typeof cls === "function") {
     hook("SBSwitcherController", "layoutStateTransitionCoordinator:transitionDidBeginWithTransitionContext:", (self, orig, coord, ctx) => { orig(coord, ctx); if (on) queueRefresh(); });
   if (classHas("SBSwitcherController", "layoutStateTransitionCoordinator:transitionDidEndWithTransitionContext:"))
     hook("SBSwitcherController", "layoutStateTransitionCoordinator:transitionDidEndWithTransitionContext:", (self, orig, coord, ctx) => { orig(coord, ctx); if (on) queueRefresh(); });
-  onPrefs(applyAll);
+  onPrefs(() => applyAll());
   onSwitch(v => { on = !!v; if (!on) { clearBars(); removeEdge(); return; } applyAll(); });
   applyAll();
   log("Chroma ready v" + VERSION);

@@ -51,8 +51,8 @@ assert.ok(Math.abs(grHalf[0].opacity - grFull[0].opacity * 0.5) < 1e-9);
 // Frame rate range scales with speed and respects user fps slider.
 const norm = v => JSON.parse(JSON.stringify(v));
 assert.strictEqual(fpsRange(10, 0), null);
-assert.deepStrictEqual(norm(fpsRange(10, 1)), [5, 5, 5]);
-assert.deepStrictEqual(norm(fpsRange(10, 4)), [5, 6, 6]);
+assert.deepStrictEqual(norm(fpsRange(10, 1)), [7, 10, 10]);
+assert.deepStrictEqual(norm(fpsRange(10, 4)), [7, 10, 10]);
 assert.deepStrictEqual(norm(fpsRange(10, 10)), [7, 10, 10]);
 assert.deepStrictEqual(norm(fpsRange(5, 10)), [5, 5, 5]);
 assert.deepStrictEqual(norm(fpsRange(20, 4)), [15, 20, 20]);
