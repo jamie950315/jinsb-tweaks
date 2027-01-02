@@ -2,7 +2,7 @@
 // Styles: Snow (3-depth soft flakes), Rain (slanted streaks), Sakura (fluttering petals),
 // Fireflies (drifting blinking glows), Fireworks (5 saturated nested rocket shells, no timers).
 // Note: emitterShape "line" rotates emissionLongitude by -90 deg on iOS 27; use "rectangle" (h=1).
-const VERSION = "0.1.0";
+const VERSION = "0.1.1";
 const FRONT_LEVEL = 99999900; // below Chroma edge glow (1e8), above SpringBoard UI
 const STYLES = ["Snow", "Rain", "Sakura", "Fireflies", "Fireworks"];
 const WHERE = ["Front", "Home"];
@@ -290,18 +290,24 @@ function shouldShow(c) {
   if (c.where === "Home") return true;
   return c.apps || locked || !isInApp();
 }
+// An ordinary root controller lets iOS turn the window with a landscape app while the layers keep their portrait size. This one
+// from the Dynamic Island never turns, so the window stays fixed to the screen's own portrait coordinates.
+const fixedController = () => (C("SBSystemApertureCaptureVisibilityShimViewController") || C("UIViewController")).alloc().init();
+// How far the front app is turned from portrait. The content is turned by hand to match, since the window never is.
+const turnAngle = orientation => ({ 2: Math.PI, 3: Math.PI / 2, 4: -Math.PI / 2 })[orientation] || 0;
+const frontOrientation = () => Number(ask(C("UIApplication").sharedApplication(), "activeInterfaceOrientation")) || 1;
 function ensureWindow() {
   if (state) return state;
   const scene = findScene();
   if (!scene) { warnOnce("no-scene", "no window scene"); return null; }
-  const b = scene.screen().bounds(), W = Number(b[2]), H = Number(b[3]), Pass = C("SBFTouchPassThroughWindow");
+  const b = scene.screen().fixedCoordinateSpace().bounds(), W = Number(b[2]), H = Number(b[3]), Pass = C("SBFTouchPassThroughWindow");
   const win = Pass && classHas("SBFTouchPassThroughWindow", "initWithWindowScene:role:debugName:")
     ? Pass.alloc().initWithWindowScene_role_debugName_(scene, null, "Flurry")
     : C("UIWindow").alloc().initWithWindowScene_(scene);
   win.setFrame_([0, 0, W, H]); win.setWindowLevel_(FRONT_LEVEL);
   win.setBackgroundColor_(C("UIColor").clearColor()); win.setUserInteractionEnabled_(false);
   win.setClipsToBounds_(true); win.layer().setAllowsHitTesting_(false);
-  const vc = C("UIViewController").alloc().init();
+  const vc = fixedController();
   vc.view().setBackgroundColor_(C("UIColor").clearColor()); vc.view().setUserInteractionEnabled_(false);
   win.setRootViewController_(vc); whenGone(win, "setHidden:", 1);
   const ctx = ask(ask(scene, "delegate"), "_sbWindowSceneContext");
@@ -330,7 +336,7 @@ function applyAll() {
     const c = cfg();
     if (!shouldShow(c)) { if (state && state.em) { clearEmitter(); state.win.setHidden_(true); } return; }
     const s = ensureWindow(); if (!s) return;
-    const key = layoutKey(c);
+    const turn = turnAngle(frontOrientation()), side = Math.abs(turn) === Math.PI / 2, key = layoutKey(c) + "|" + turn;
     if (s.em && s.key === key) {
       if (s.opacity !== c.opacity) { s.em.setOpacity_(c.opacity); s.opacity = c.opacity; }
       return;
@@ -340,8 +346,9 @@ function applyAll() {
       clearEmitter();
       if (s.level !== lvl) { s.win.setWindowLevel_(lvl); s.level = lvl; }
       s.win.setHidden_(false);
-      const { em, emitters, anims, offset } = buildStyle(c, s.W, s.H);
-      s.em = em; s.emitters = emitters; s.anims = anims; s.key = key; s.opacity = c.opacity;
+      const { em, emitters, anims, offset } = buildStyle(c, side ? s.H : s.W, side ? s.W : s.H);
+      em.setPosition_([s.W / 2, s.H / 2]); em.setValue_forKeyPath_(turn, "transform.rotation.z");
+      s.em = em; s.emitters = emitters; s.anims = anims; s.key = key; s.turn = turn; s.opacity = c.opacity;
       s.layer.addSublayer_(em);
       if (offset > 0) for (let i = 0; i < emitters.length; i++) emitters[i].setTimeOffset_(offset + (emitters.length > 1 ? i * 0.75 : 0));
       for (let i = 0; i < anims.length; i++) em.addAnimation_forKey_(anims[i][1], anims[i][0]);
@@ -352,7 +359,7 @@ function handlePrefs() {
   if (!on) return;
   try {
     const c = cfg();
-    if (state && state.em && state.key === layoutKey(c) && shouldShow(c)) {
+    if (state && state.em && state.key === layoutKey(c) + "|" + state.turn && shouldShow(c)) {
       if (state.opacity !== c.opacity) { state.em.setOpacity_(c.opacity); state.opacity = c.opacity; }
       return;
     }
@@ -370,6 +377,8 @@ if (typeof cls === "function") {
     hook("SBSwitcherController", "layoutStateTransitionCoordinator:transitionDidBeginWithTransitionContext:", (self, orig, coord, ctx) => { orig(coord, ctx); if (on) queueRefresh(); });
   if (classHas("SBSwitcherController", "layoutStateTransitionCoordinator:transitionDidEndWithTransitionContext:"))
     hook("SBSwitcherController", "layoutStateTransitionCoordinator:transitionDidEndWithTransitionContext:", (self, orig, coord, ctx) => { orig(coord, ctx); if (on) queueRefresh(); });
+  if (classHas("SBSwitcherController", "_updateContentViewInterfaceOrientation:"))
+    hook("SBSwitcherController", "_updateContentViewInterfaceOrientation:", (self, orig, to) => { orig(to); if (on) queueRefresh(); });
   if (classHas("SBBacklightController", "_notifyObserversDidTransitionToBacklightState:source:"))
     hook("SBBacklightController", "_notifyObserversDidTransitionToBacklightState:source:", (self, orig, st, src) => { orig(st, src); if (on) queueRefresh(); });
   onPrefs(handlePrefs);

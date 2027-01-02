@@ -1,7 +1,7 @@
 // Waves for jinsb, iOS 27: Mitsuha-style music waves along the bottom of the lock screen.
 // Does NOT analyse audio (unreachable here): reacts to play/pause/track state with render-server
 // Core Animation loops only. Never reads or logs track title, artist, or album.
-const VERSION = "0.1.0", WINDOW_LEVEL = 100000000, REPEAT_FOREVER = 1e9, FPS_RANGE = [20, 60, 30];
+const VERSION = "0.1.1", WINDOW_LEVEL = 100000000, REPEAT_FOREVER = 1e9, FPS_RANGE = [20, 60, 30];
 const TRANSITION_SEC = 0.6, PREVIEW_SEC = 8, SAMPLE_SIDE = 8, CI_FORMAT_RGBA8 = 264;
 const STYLES = ["Wave", "Bars", "Line"];
 const FALLBACK_1 = [0.22, 0.74, 0.97], FALLBACK_2 = [0.55, 0.36, 0.96];
@@ -174,15 +174,18 @@ function findScene() {
   for (let i = 0; i < arr.length; i++) if (Number(ask(arr[i], "activationState")) === 0 && has(arr[i], "screen")) return arr[i];
   return arr.length ? arr[0] : null;
 }
+// An ordinary root controller lets iOS turn the window with a landscape app while the layers keep their portrait size. This one
+// from the Dynamic Island never turns, so the window stays fixed to the screen's own portrait coordinates.
+const fixedController = () => (C("SBSystemApertureCaptureVisibilityShimViewController") || C("UIViewController")).alloc().init();
 function ensureUI() {
   if (ui) return ui;
   const scene = findScene(); if (!scene) { warnOnce("scene", "no window scene"); return null; }
-  const b = scene.screen().bounds(), W = Number(b[2]), H = Number(b[3]), Pass = C("SBFTouchPassThroughWindow");
+  const b = scene.screen().fixedCoordinateSpace().bounds(), W = Number(b[2]), H = Number(b[3]), Pass = C("SBFTouchPassThroughWindow");
   const win = Pass && Pass.instancesRespondToSelector_("initWithWindowScene:role:debugName:")
     ? Pass.alloc().initWithWindowScene_role_debugName_(scene, null, "Waves") : C("UIWindow").alloc().initWithWindowScene_(scene);
   win.setFrame_([0, 0, W, H]); win.setWindowLevel_(WINDOW_LEVEL); win.setBackgroundColor_(C("UIColor").clearColor());
   win.setUserInteractionEnabled_(false); win.setOpaque_(false); win.setHidden_(true); win.layer().setAllowsHitTesting_(false);
-  const vc = C("UIViewController").alloc().init(), v = vc.view();
+  const vc = fixedController(), v = vc.view();
   v.setBackgroundColor_(C("UIColor").clearColor()); v.setUserInteractionEnabled_(false); v.setFrame_([0, 0, W, H]);
   win.setRootViewController_(vc); whenGone(win, "setHidden:", 1);
   const stage = C("CALayer").layer(); stage.setAnchorPoint_([0.5, 1]); stage.setMasksToBounds_(true); stage.setOpacity_(0);

@@ -1,7 +1,7 @@
 {
   "id": "dev.0ruka.crt",
   "name": "CRT",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "author": "Jamie",
   "description": "解鎖螢幕時播放老電視開機般的 CRT、虹膜、布幕、百葉窗或雜訊轉場特效（致敬 TVLock）。所有動畫皆交由系統渲染，不殘留畫面且觸控完全穿透。",
   "section": "Fun",

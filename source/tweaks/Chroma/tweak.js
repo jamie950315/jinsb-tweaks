@@ -1,7 +1,7 @@
 // Chroma for jinsb, iOS 27: adjustable rainbow screen edge glow and home bar.
 // Homage to Edge and ChromaHomeBarX. All motion runs on the render server via Core Animation
 // (low preferredFrameRateRange, static rasterized mask, zero repeating timers, hooks defer work via after).
-const VERSION = "0.1.3";
+const VERSION = "0.1.4";
 const REPEAT_FOREVER = 1e9, WINDOW_LEVEL = 100000000, BAR_TAG = 0x43485201;
 const EDGE_ANIM = "chroma.edge", BAR_ANIM = "chroma.bar", DEFAULT_COLORS = "#00E5FF,#7C4DFF,#FF4081";
 const PILL_CLASSES = ["MTLumaDodgePillView", "MTStaticColorPillView", "CSAlwaysOnHomeAffordancePillView"];
@@ -434,12 +434,15 @@ function screenScale(scene, window) {
   if (has(tc, "displayScale")) { const s = Number(tc.displayScale()); if (s > 0) return s; }
   return 2;
 }
+// An ordinary root controller lets iOS turn the window with a landscape app while the layers keep their portrait size. This one
+// from the Dynamic Island never turns, so the window stays fixed to the screen's own portrait coordinates.
+const fixedController = () => (cls("SBSystemApertureCaptureVisibilityShimViewController") || cls("UIViewController")).alloc().init();
 function ensureEdge() {
   if (edge) return edge;
   const scene = findScene();
   if (!scene) { warnOnce("no-scene", "no window scene for edge overlay"); return null; }
   cachedScene = scene;
-  const b = scene.screen().bounds(), W = Number(b[2]), H = Number(b[3]);
+  const b = scene.screen().fixedCoordinateSpace().bounds(), W = Number(b[2]), H = Number(b[3]);
   const PassWin = cls("SBFTouchPassThroughWindow");
   const window = PassWin && classHas("SBFTouchPassThroughWindow", "initWithWindowScene:role:debugName:")
     ? PassWin.alloc().initWithWindowScene_role_debugName_(scene, null, "Chroma")
@@ -448,7 +451,7 @@ function ensureEdge() {
   window.setBackgroundColor_(cls("UIColor").clearColor());
   window.setUserInteractionEnabled_(false); window.setClipsToBounds_(true);
   window.layer().setAllowsHitTesting_(false);
-  const vc = cls("UIViewController").alloc().init();
+  const vc = fixedController();
   vc.view().setBackgroundColor_(cls("UIColor").clearColor()); vc.view().setUserInteractionEnabled_(false);
   window.setRootViewController_(vc);
   whenGone(window, "setHidden:", 1);

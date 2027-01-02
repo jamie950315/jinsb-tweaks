@@ -2,7 +2,7 @@
 // Every effect runs entirely in the render server via Core Animation on a non-interactive overlay.
 // Safety invariant: every layer's model state is transparent/open; animations use fillMode "backwards"
 // and removedOnCompletion true, so even if the script stops mid-effect the screen returns clear.
-const VERSION = "0.1.0";
+const VERSION = "0.1.1";
 const WINDOW_LEVEL = 100000000, STYLES = ["TV", "Iris", "Curtain", "Blinds", "Glitch"];
 const DEFAULT_COLOR = "#DFF6FF", DEFAULT_BACKDROP = "#000000", CURTAIN_RED = [0.36, 0.04, 0.08];
 const BLIND_COUNT = 12, SCANLINE_STEP = 4, ISLAND_Y = 30;
@@ -131,11 +131,14 @@ function findScene() {
   }
   return best;
 }
+// An ordinary root controller lets iOS turn the window with a landscape app while the layers keep their portrait size. This one
+// from the Dynamic Island never turns, so the window stays fixed to the screen's own portrait coordinates.
+const fixedController = () => (C("SBSystemApertureCaptureVisibilityShimViewController") || C("UIViewController")).alloc().init();
 function ensureUI() {
   if (ui) return ui;
   const scene = findScene();
   if (!scene) { warnOnce("no-scene", "no window scene"); return null; }
-  const b = scene.screen().bounds(), W = Number(b[2]), H = Number(b[3]);
+  const b = scene.screen().fixedCoordinateSpace().bounds(), W = Number(b[2]), H = Number(b[3]);
   const PassWin = C("SBFTouchPassThroughWindow");
   const win = PassWin && PassWin.instancesRespondToSelector_("initWithWindowScene:role:debugName:")
     ? PassWin.alloc().initWithWindowScene_role_debugName_(scene, null, "CRT")
@@ -143,7 +146,7 @@ function ensureUI() {
   win.setFrame_([0, 0, W, H]); win.setWindowLevel_(WINDOW_LEVEL);
   win.setBackgroundColor_(colorEntry([0, 0, 0], 0).ui);
   win.setOpaque_(false); win.setUserInteractionEnabled_(false); win.setHidden_(true);
-  const vc = C("UIViewController").alloc().init(), v = vc.view();
+  const vc = fixedController(), v = vc.view();
   v.setBackgroundColor_(colorEntry([0, 0, 0], 0).ui); v.setUserInteractionEnabled_(false); v.setFrame_([0, 0, W, H]);
   win.setRootViewController_(vc);
   for (const l of [win.layer(), v.layer()]) if (has(l, "setAllowsHitTesting:")) l.setAllowsHitTesting_(false);

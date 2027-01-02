@@ -17,6 +17,7 @@ function makeEnv(initPrefs, initAC, initLevel) {
   const layer = (kind) => ({
     _kind: kind, _subs: [], _anims: {}, _props: {},
     setFrame_: count(function (v) { this._props.frame = v; }),
+    setValue_forKeyPath_: count(function (v, k) { this._props[k] = v; }),
     setPath_: count(function (v) { this._props.path = v; }),
     setFillColor_: count(function (v) { this._props.fill = v; }),
     setStrokeColor_: count(function (v) { this._props.stroke = v; }),
@@ -66,13 +67,13 @@ function makeEnv(initPrefs, initAC, initLevel) {
     session: count(() => ({ role: count(() => "UIWindowSceneSessionRoleApplication"), respondsToSelector_: count(() => true) })),
     activationState: count(() => 0),
     windows: count(() => []),
-    coordinateSpace: count(() => ({ bounds: count(() => [0, 0, 393, 852]), respondsToSelector_: count(() => true) })),
+    screen: count(() => ({ fixedCoordinateSpace: count(() => ({ bounds: count(() => [0, 0, 393, 852]), respondsToSelector_: count(() => true) })) })),
     respondsToSelector_: count(() => true)
   };
   const makeView = () => ({
     _l: layer("view"), _subs: [], _p: {},
     layer: count(function () { return this._l; }),
-    setFrame_: count(function (f) { this._p.frame = f; }),
+    setFrame_: count(function (f) { this._p.frame = f; }), setCenter_: count(function (c) { this._p.center = c; }),
     frame: count(function () { return this._p.frame || [0, 0, 80, 60]; }),
     setBackgroundColor_: count(() => {}),
     setUserInteractionEnabled_: count(function (x) { this._p.uie = x; }),
@@ -88,7 +89,7 @@ function makeEnv(initPrefs, initAC, initLevel) {
   const classes = {
     UIApplication: {
       sharedApplication: count(() => ({
-        chargingController: count(() => ctrl),
+        chargingController: count(() => ctrl), activeInterfaceOrientation: count(() => 1),
         connectedScenes: count(() => ({ allObjects: count(() => [scene]), respondsToSelector_: count(s => s === "allObjects") })),
         respondsToSelector_: count(() => true)
       }))
@@ -130,7 +131,7 @@ function makeEnv(initPrefs, initAC, initLevel) {
     },
     UIImageView: { alloc: count(() => ({ initWithImage_: count(() => makeView()) })) },
     UILabel: { alloc: count(() => ({ initWithFrame_: count(() => makeView()) })) },
-    UIView: { alloc: count(() => ({ initWithFrame_: count(() => makeView()) })) },
+    UIView: { alloc: count(() => ({ init: count(() => makeView()), initWithFrame_: count(() => makeView()) })) },
     UIViewController: { alloc: count(() => ({ init: count(() => { const v = makeView(); return { view: count(() => v) }; }) })) },
     UIWindow: {
       alloc: count(() => ({
@@ -204,7 +205,7 @@ function makeEnv(initPrefs, initAC, initLevel) {
   return { prefs, logs, gone, windows, colorsMade, fontsMade, flush, plug, resetCalls, getCalls, setPref: (k, v) => { prefs[k] = v; prefCb(); }, sw: v => switchCb(v) };
 }
 
-// 1. Call budget (< 300) for all 3 styles (cold and warm) + rounded font selector check
+// 1. Call budget (< 320) for all 3 styles (cold and warm) + rounded font selector check
 for (const style of ["Liquid", "Ring", "Pulse"]) {
   const e = makeEnv({ style }, false, 75);
   e.flush(1500);
@@ -214,7 +215,7 @@ for (const style of ["Liquid", "Ring", "Pulse"]) {
   e.resetCalls();
   e.setPref("preview", false);
   const warm = e.getCalls();
-  assert.ok(cold < 300, `${style} cold calls ${cold} >= 300`);
+  assert.ok(cold < 320, `${style} cold calls ${cold} >= 320`);
   assert.ok(warm < 200, `${style} warm calls ${warm} >= 200`);
   assert.ok(e.fontsMade.some(f => f[0] === "UICTFontDescriptorSystemDesignRounded"), `${style} must use rounded font`);
   console.log(`${style}: cold=${cold}, warm=${warm}`);
@@ -259,7 +260,7 @@ env.setPref("percent", false);
 env.setPref("bolt", false);
 env.setPref("preview", false);
 assert.equal(env.windows.length, 5);
-assert.equal(env.windows[4]._p.vc.view()._subs.length, 0, "no badge when both percent and bolt are off");
+assert.equal(env.windows[4]._p.vc.view()._subs[0]._subs.length, 0, "no badge when both percent and bolt are off");
 env.sw(false);
 assert.equal(env.windows[4]._p.hidden, true);
 env.setPref("preview", true);

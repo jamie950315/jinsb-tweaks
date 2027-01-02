@@ -1,7 +1,7 @@
 {
  "id": "dev.0ruka.edgy",
  "name": "Edgy",
- "version": "0.1.0",
+ "version": "0.1.1",
  "author": "Jamie",
  "description": "收到通知橫幅或鎖定畫面通知時，沿著螢幕圓角邊緣跑出該 App 圖示主題色的流光特效（致敬 3Edgy5Me）。",
  "section": "Notifications",

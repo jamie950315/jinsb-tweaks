@@ -1,7 +1,7 @@
 // Charge for jinsb, iOS 27: full-screen charging animation when power connects.
 // Core Animation runs all motion on the render server; classes, paths, colours, fonts and animations are cached
 // so each play() stays well under 300 cross-process ObjC messages.
-const VERSION = "0.1.0", TAG = "Charge:";
+const VERSION = "0.1.1", TAG = "Charge:";
 // SpringBoard updates isOnAC in this method, on plugging in, unplugging and every battery change.
 const CTRL_CLS = "SBChargingController", TRIG_SEL = "connectedDevicesDidChange:";
 const WIN_LEVEL = 100000000, COOLDOWN = 4, FADE_IN = 0.26, FADE_OUT = 0.45, PI = Math.PI, BEZ_K = 4 / 3, BEZ_C = 4 / (3 * PI);
@@ -110,7 +110,7 @@ function fgScene() {
     if (sc > score && has(s, "windows")) { score = sc; best = s; }
   }
   sceneObj = best;
-  if (best) screenBounds = ask(best.coordinateSpace(), "bounds");
+  if (best) screenBounds = ask(best.screen().fixedCoordinateSpace(), "bounds");
   return best;
 }
 function anim(key, from, to, dur, o) {
@@ -311,6 +311,12 @@ function teardown() {
   gen++;
   if (activeWin) { try { activeWin.setHidden_(true); } catch (_) {} activeWin = null; activeKeep = []; }
 }
+// An ordinary root controller lets iOS turn the window with a landscape app while the layers keep their portrait size. This one
+// from the Dynamic Island never turns, so the window stays fixed to the screen's own portrait coordinates.
+const fixedController = () => (K("SBSystemApertureCaptureVisibilityShimViewController") || K("UIViewController")).alloc().init();
+// How far the front app is turned from portrait. The content is turned by hand to match, since the window never is.
+const turnAngle = orientation => ({ 2: Math.PI, 3: Math.PI / 2, 4: -Math.PI / 2 })[orientation] || 0;
+const frontOrientation = () => Number(ask(K("UIApplication").sharedApplication(), "activeInterfaceOrientation")) || 1;
 function play(forcedLevel) {
   if (!on) return;
   try {
@@ -318,13 +324,16 @@ function play(forcedLevel) {
     const myGen = gen, scene = fgScene(), cfg = settings();
     const level = typeof forcedLevel === "number" ? clamp(Math.round(forcedLevel), 0, 100) : readLevel(liveCtrl());
     const pal = palette(level, cfg);
-    const W = (screenBounds && screenBounds[2]) || Number(device.width) || 393;
-    const H = (screenBounds && screenBounds[3]) || Number(device.height) || 852;
-    const win = scene ? K("UIWindow").alloc().initWithWindowScene_(scene) : K("UIWindow").alloc().initWithFrame_([0, 0, W, H]);
-    win.setFrame_([0, 0, W, H]); win.setWindowLevel_(WIN_LEVEL);
+    const screenW = (screenBounds && screenBounds[2]) || Number(device.width) || 393;
+    const screenH = (screenBounds && screenBounds[3]) || Number(device.height) || 852;
+    const turn = turnAngle(frontOrientation()), side = Math.abs(turn) === PI / 2, W = side ? screenH : screenW, H = side ? screenW : screenH;
+    const win = scene ? K("UIWindow").alloc().initWithWindowScene_(scene) : K("UIWindow").alloc().initWithFrame_([0, 0, screenW, screenH]);
+    win.setFrame_([0, 0, screenW, screenH]); win.setWindowLevel_(WIN_LEVEL);
     win.setBackgroundColor_(color(0, 0, 0, 0).ui); win.setUserInteractionEnabled_(false); win.layer().setAllowsHitTesting_(false);
-    const vc = K("UIViewController").alloc().init(), host = vc.view(), root = host.layer();
+    const vc = fixedController(), host = K("UIView").alloc().init(), root = host.layer();
     host.setFrame_([0, 0, W, H]); host.setBackgroundColor_(color(0, 0, 0, 0).ui); host.setUserInteractionEnabled_(false);
+    vc.view().addSubview_(host);
+    host.setCenter_([screenW / 2, screenH / 2]); root.setValue_forKeyPath_(turn, "transform.rotation.z");
     win.setRootViewController_(vc); whenGone(win, "setHidden:", 1);
 
     const dim = K("CALayer").layer(); dim.setFrame_([0, 0, W, H]); dim.setBackgroundColor_(color(0, 0, 0, cfg.dim).cg);

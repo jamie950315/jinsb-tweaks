@@ -2,7 +2,7 @@
 // All motion runs in the render server via Core Animation; hooks return immediately and only read
 // sectionIdentifier (never title, text, or sender). Classes, timing functions, animation templates,
 // and layer state are cached so warm plays send very few cross-process ObjC messages.
-const VERSION = "0.1.0";
+const VERSION = "0.1.1";
 const FALLBACK = [0.76, 0.89, 1.0], PREVIEW_RGB = [0.18, 0.68, 1.0];
 const PALETTES = {
   Rainbow: [[1, 0.23, 0.36], [1, 0.62, 0.04], [1, 0.9, 0.12], [0.18, 0.86, 0.45], [0.08, 0.74, 1], [0.36, 0.36, 1], [0.85, 0.25, 1], [1, 0.23, 0.36]],
@@ -220,15 +220,18 @@ function ensureAnims(u, style) {
   return (u.anims[style] = s);
 }
 
+// An ordinary root controller lets iOS turn the window with a landscape app while the layers keep their portrait size. This one
+// from the Dynamic Island never turns, so the window stays fixed to the screen's own portrait coordinates.
+const fixedController = () => (C("SBSystemApertureCaptureVisibilityShimViewController") || C("UIViewController")).alloc().init();
 function ensureUI() {
   if (ui) return ui;
   const scene = findScene(), screen = scene ? scene.screen() : C("UIScreen").mainScreen();
-  const bounds = screen.bounds(), w = bounds[2], h = bounds[3];
+  const bounds = screen.fixedCoordinateSpace().bounds(), w = bounds[2], h = bounds[3];
   const rawR = has(screen, "_displayCornerRadius") ? Number(screen._displayCornerRadius()) : 0;
   const win = scene ? C("UIWindow").alloc().initWithWindowScene_(scene) : C("UIWindow").alloc().initWithFrame_(bounds);
-  win.setWindowLevel_(WINDOW_LEVEL); win.setBackgroundColor_(uiColor(0, 0, 0, 0));
+  win.setFrame_(bounds); win.setWindowLevel_(WINDOW_LEVEL); win.setBackgroundColor_(uiColor(0, 0, 0, 0));
   win.setUserInteractionEnabled_(false); win.setOpaque_(false); win.setHidden_(true);
-  const root = C("UIViewController").alloc().init(), v = root.view();
+  const root = fixedController(), v = root.view();
   v.setBackgroundColor_(uiColor(0, 0, 0, 0)); v.setUserInteractionEnabled_(false); v.setFrame_(bounds);
   win.setRootViewController_(root);
   for (const l of [win.layer(), v.layer()]) if (has(l, "setAllowsHitTesting:")) l.setAllowsHitTesting_(false);
