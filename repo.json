@@ -55,12 +55,12 @@
   {
    "id": "dev.0ruka.goose",
    "name": "Goose",
-   "version": "0.1.2",
+   "version": "0.2.0",
    "author": "Jamie",
    "description": "讓幾隻愛鬧事的大鵝在主畫面與 App 上閒晃，會歪頭張望、偶爾暴衝、大叫 HONK、留下泥巴腳印，還會叼小紙條出來。完全不擋觸控。",
    "section": "Fun",
-   "file": "packages/dev.0ruka.goose-0.1.2.json",
-   "sha256": "2774c51847f63cde576045e6d7539be835256924ddc6084c303626a99d3795f9"
+   "file": "packages/dev.0ruka.goose-0.2.0.json",
+   "sha256": "b76ad155c7e3ccf066f9a78f14be580adc8630828a67509c0f64b97c4b2886bc"
   },
   {
    "id": "dev.0ruka.gravity",
