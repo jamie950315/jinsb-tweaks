@@ -2,7 +2,7 @@
 const fs = require("fs"), path = require("path"), assert = require("assert");
 const src = fs.readFileSync(path.join(__dirname, "../source/tweaks/Goose/tweak.js"), "utf8");
 const api = new Function("cls", "pref", "log", "onPrefs", "onSwitch", "after", "every", "whenGone", "device",
-  src + "\nreturn { BOX, quadAt, quadAngle, makeCurve, curveLen, clampBox, clampOnScreen, remapPos, angleDiff, poseForHeading, pickTarget, pickNoteDrop, pickEdgePoint, exitPoint, walkDuration, orientationLayout, rotZMatrix, pickAction, frameRateRange, restDurationForState, computeMode, isDisplayActiveState };")(
+  src + "\nreturn { VERSION, BOX, quadAt, quadAngle, makeCurve, curveLen, clampBox, clampOnScreen, remapPos, angleDiff, poseForHeading, pickTarget, pickNoteDrop, pickEdgePoint, exitPoint, walkDuration, orientationLayout, rotZMatrix, pickAction, frameRateRange, restDurationForState, computeMode, isDisplayActiveState, mischiefAvgPause, mischiefPause, peekPause, choosePrank, pickPrankIcon, hitTestGoose, isBadgeChaseTap, recordStartle, skidOffset, nearestIndices, findGapSpots, pickRestSpot, isCornerSafeForPeek, pickPeekSpot, inRect };")(
   () => null, () => undefined, () => {}, () => {}, () => {}, () => {}, () => () => {}, () => {}, { width: 393, height: 852, scale: 3 }
 );
 
@@ -165,10 +165,116 @@ assert.strictEqual(api.isDisplayActiveState(true, false, 1), false);
 assert.strictEqual(api.isDisplayActiveState(true, false, 3), false);
 assert.strictEqual(api.isDisplayActiveState(true, false, null), true);
 
-// Static hygiene checks for power requirements
+// Version & 0.3.0 pure logic checks
+assert.strictEqual(api.VERSION, "0.3.0");
+
+// Mischief pause distribution: 0 disabled, 1=45s, 6=10s, 10=4s, spread x0.5..x1.6
+assert.strictEqual(api.mischiefAvgPause(0), 0);
+assert.strictEqual(api.mischiefPause(0, () => 0.5), 0);
+assert.ok(Math.abs(api.mischiefAvgPause(1) - 45) < 1e-6);
+assert.ok(Math.abs(api.mischiefAvgPause(6) - 10) < 1e-6);
+assert.ok(Math.abs(api.mischiefAvgPause(10) - 4) < 1e-6);
+for (let m = 1; m < 10; m++) {
+  assert.ok(api.mischiefAvgPause(m) > api.mischiefAvgPause(m + 1), `pause not decreasing at ${m}`);
+}
+assert.ok(Math.abs(api.mischiefPause(6, () => 0) - 5) < 1e-6);
+assert.ok(Math.abs(api.mischiefPause(6, () => 1) - 16) < 1e-6);
+
+// Peek pause distribution: spread x0.5..x1.7, first >= 10s
+assert.ok(Math.abs(api.peekPause(40, false, () => 0) - 20) < 1e-6);
+assert.ok(Math.abs(api.peekPause(40, false, () => 1) - 68) < 1e-6);
+assert.strictEqual(api.peekPause(10, true, () => 0), 10);
+assert.strictEqual(api.peekPause(10, false, () => 0), 5);
+assert.ok(Math.abs(api.peekPause(180, false, () => 1) - 306) < 1e-6);
+
+// Prank choice
+assert.strictEqual(api.choosePrank({ peck: false, badge: false, canPeck: true, canBadge: true }), null);
+assert.strictEqual(api.choosePrank({ peck: true, badge: true, canPeck: false, canBadge: false }), null);
+assert.strictEqual(api.choosePrank({ peck: true, badge: true, canPeck: true, canBadge: false }), "peck");
+assert.strictEqual(api.choosePrank({ peck: true, badge: true, canPeck: false, canBadge: true }), "badge");
+assert.strictEqual(api.choosePrank({ peck: true, badge: true, canPeck: true, canBadge: true }, () => 0.1), "peck");
+assert.strictEqual(api.choosePrank({ peck: true, badge: true, canPeck: true, canBadge: true }, () => 0.9), "badge");
+
+// Icon selection: skip widgets, prefer last-used app for peck, avoid repeat, filter badges
+const sampleItems = [
+  { key: "w1", bundleId: "", isWidget: true, badgeText: "", frame: [24, 80, 160, 160] },
+  { key: "p1", bundleId: "com.apple.Maps", isWidget: false, badgeText: "", frame: [28, 277, 64, 78] },
+  { key: "p2", bundleId: "com.apple.MobileSMS", isWidget: false, badgeText: "3", frame: [119, 277, 64, 78] },
+  { key: "p3", bundleId: "com.apple.mobilesafari", isWidget: false, badgeText: "1", frame: [210, 277, 64, 78] },
+];
+assert.strictEqual(api.pickPrankIcon(sampleItems, { forBadge: false, lastUsedBid: "com.apple.Maps" }).key, "p1");
+assert.notStrictEqual(api.pickPrankIcon(sampleItems, { forBadge: false, lastUsedBid: "com.apple.Maps", lastKey: "p1" }).key, "p1");
+assert.strictEqual(api.pickPrankIcon(sampleItems, { forBadge: true, lastKey: "p2" }).key, "p3");
+assert.strictEqual(api.pickPrankIcon([sampleItems[0]], { forBadge: false }), null);
+
+// Hit tests & badge chase
+const gPos = [[100, 200], [250, 500]];
+assert.strictEqual(api.hitTestGoose([120, 210], gPos, 1, 34).index, 0);
+assert.strictEqual(api.hitTestGoose([150, 200], gPos, 1, 34), null);
+assert.strictEqual(api.hitTestGoose([150, 200], gPos, 1.6, 34).index, 0);
+assert.strictEqual(api.isBadgeChaseTap([150, 200], [100, 200], true, 60, 34, 1), true);
+assert.strictEqual(api.isBadgeChaseTap([150, 200], [100, 200], false, 60, 34, 1), false);
+assert.strictEqual(api.isBadgeChaseTap([120, 200], [100, 200], false, 60, 34, 1), true);
+assert.strictEqual(api.isBadgeChaseTap([170, 200], [100, 200], true, 60, 34, 1), false);
+
+// Startle counter & cross threshold
+let st = api.recordStartle([], 1000);
+assert.strictEqual(st.cross, false);
+st = api.recordStartle(st.timestamps, 3000);
+assert.strictEqual(st.cross, false);
+st = api.recordStartle(st.timestamps, 5000);
+assert.strictEqual(st.cross, true);
+st = api.recordStartle([1000, 2000], 9500);
+assert.strictEqual(st.cross, false);
+assert.strictEqual(st.timestamps.length, 1);
+
+// Skid offset & nearestIndices
+assert.ok(api.skidOffset(-1, () => 0) === -30 && api.skidOffset(-1, () => 1) === -50);
+assert.ok(api.skidOffset(1, () => 0) === 30 && api.skidOffset(1, () => 1) === 50);
+assert.deepStrictEqual(api.nearestIndices([[10, 10], [200, 200], [20, 20]], [0, 0], 2), [0, 2]);
+
+// Gap spots avoid icon centers and stay on screen
+const iconFrames = [
+  [28, 277, 64, 78], [119, 277, 64, 78], [210, 277, 64, 78], [301, 277, 64, 78],
+  [28, 376, 64, 78], [119, 376, 64, 78],
+];
+const gaps = api.findGapSpots(iconFrames, 393, 852, 1);
+assert.ok(gaps.length >= 4, "should find resting gap spots");
+for (const p of gaps) {
+  assert.ok(p[0] >= 18 && p[0] <= 375 && p[1] >= 88 && p[1] <= 826);
+  for (const r of iconFrames) {
+    assert.ok(!api.inRect(p, r, 2), `gap spot inside icon rect: ${p} vs ${r}`);
+  }
+}
+const restPt = api.pickRestSpot([100, 300], iconFrames, 393, 852, 1, () => 0.25);
+assert.ok(restPt && restPt.length === 2);
+
+// Peek spots avoid center of top/bottom edges & differ from previous edge
+assert.strictEqual(api.isCornerSafeForPeek(196, "top", 393), false);
+assert.strictEqual(api.isCornerSafeForPeek(196, "bottom", 393), false);
+assert.strictEqual(api.isCornerSafeForPeek(40, "top", 393), true);
+assert.strictEqual(api.isCornerSafeForPeek(360, "bottom", 393), true);
+let prevEdge = null, prevPos = null;
+for (const [sw, sh] of [[393, 852], [852, 393]]) {
+  for (let i = 0; i < 120; i++) {
+    const pk = api.pickPeekSpot(sw, sh, 1, prevEdge, prevPos);
+    if (prevEdge) assert.notStrictEqual(pk.edge, prevEdge, "peek should not repeat edge");
+    if (pk.edge === "top" || pk.edge === "bottom") {
+      assert.ok(api.isCornerSafeForPeek(pk.peekPos[0], pk.edge, sw), `unsafe ${pk.edge} x=${pk.peekPos[0]} for sw=${sw}`);
+    }
+    if (pk.edge === "left") assert.ok(pk.hiddenPos[0] < 0 && pk.peekPos[0] > 0 && pk.peekPos[0] <= 22);
+    if (pk.edge === "right") assert.ok(pk.hiddenPos[0] > sw && pk.peekPos[0] < sw && pk.peekPos[0] >= sw - 22);
+    prevEdge = pk.edge; prevPos = pk.peekPos;
+  }
+}
+
+// Static hygiene checks for power requirements & hook safety
 assert.ok(!src.includes("removedOnCompletion_(false)"), "must not keep finished animations");
 assert.ok(!src.includes("every("), "must not use repeating every() timer");
 assert.ok(!src.includes("frontDisplayDidChange"), "must not hook frontDisplayDidChange:");
+assert.ok(!src.includes("folderViewDidScroll:"), "must not hook per-frame folderViewDidScroll:");
+assert.ok(!src.includes("SBLogWindowTestRecipe"), "must not reuse TapLock target class");
+assert.ok(!src.includes("SBReachabilityTestRecipe"), "must not reuse Gravity target class");
 assert.ok(!src.includes("setShadowColor_"), "must not set layer shadow without shadowPath");
 assert.ok(!src.includes("setShadowOpacity_"), "must not set layer shadowOpacity");
 assert.ok(!src.includes("setAnimationDuration_("), "must not use implicit CATransaction turn animation");
@@ -178,4 +284,4 @@ assert.ok(!src.includes("APPEAR_DUR"), "must remove unused appear constant");
 assert.ok(!src.includes("fadeGeese"), "must remove unused fadeGeese function");
 assert.ok(src.includes("setPreferredFrameRateRange_"), "must cap animation frame rate");
 
-console.log("Goose: pure 360-degree geometry, decision, and power checks ok");
+console.log("Goose: pure 360-degree geometry, reaction, mischief, peek, and power checks ok");
