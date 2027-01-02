@@ -1,7 +1,7 @@
 {
  "id": "dev.0ruka.goose",
  "name": "Goose",
- "version": "0.1.2",
+ "version": "0.2.0",
  "author": "Jamie",
  "description": "讓幾隻愛鬧事的大鵝在主畫面與 App 上閒晃，會歪頭張望、偶爾暴衝、大叫 HONK、留下泥巴腳印，還會叼小紙條出來。完全不擋觸控。",
  "section": "Fun",
@@ -13,7 +13,7 @@
   { "key": "active", "title": "每次活動（秒）", "kind": "slider", "min": 5, "max": 120, "step": 5, "default": 20 },
   { "key": "rest", "title": "每次休息（秒，0 為不休息）", "kind": "slider", "min": 0, "max": 300, "step": 5, "default": 0 },
   { "key": "inapp", "title": "在 App 裡", "kind": "choice", "default": "動一下就消失", "options": ["照常", "動一下就消失", "不出現"] },
-  { "key": "appsecs", "title": "進 App 後幾秒消失", "kind": "slider", "min": 3, "max": 60, "step": 1, "default": 8 },
+  { "key": "appsecs", "title": "進 App 後幾秒離開", "kind": "slider", "min": 3, "max": 60, "step": 1, "default": 8 },
   { "key": "lowpower", "title": "低耗電模式時休息", "kind": "switch", "default": true },
   { "key": "colors", "title": "彩色大鵝", "kind": "switch", "default": true },
   { "key": "honk", "title": "會叫 HONK", "kind": "switch", "default": true },

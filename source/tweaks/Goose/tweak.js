@@ -1,10 +1,14 @@
 // Goose for jinsb, iOS 27: small, flat, outline-free 360-degree cartoon geese above Home Screen and apps.
+// In apps (default mode), geese walk off random screen edges after appsecs and walk back in on Home.
+// The overlay window stays portrait-fixed via SBSystemApertureCaptureVisibilityShimViewController and rotates
+// a single container CALayer to match activeInterfaceOrientation in landscape.
 // Power-friendly design: every animation (including explicit turn transitions) carries preferredFrameRateRange,
 // no repeating timers or kept finished animations, shared active/rest cycles idle at 0%, and hooks stop work
-// when the display is off/dimmed, locked (unless enabled), hidden in apps, or in Low Power Mode.
-const VERSION = "0.1.2", BOX = 42, MAX_MUD = 32, MAX_NOTES = 4, COLOR_MAX = 64;
+// when the display is off/dimmed, locked (unless enabled), hidden or gone in apps, or in Low Power Mode.
+const VERSION = "0.2.0", BOX = 42, MAX_MUD = 32, MAX_NOTES = 4, COLOR_MAX = 64;
 const TOP_SAFE = 62, BOTTOM_SAFE = 26, EDGE_X = 18, NOTE_W = 92, NOTE_H = 44;
-const TURN_DUR = 0.22, REST_FADE_DUR = 0.35, STAND_DUR = 1.0, VANISH_DUR = 0.8, APPEAR_DUR = 0.4;
+const TURN_DUR = 0.22, REST_FADE_DUR = 0.35, EXIT_STAGGER = 0.8, MAX_WALK_DUR = 5.0;
+const EDGE_OUT_X = 28, EDGE_OUT_TOP = 28, EDGE_OUT_BOT = 38;
 const INAPP_NORMAL = "\u7167\u5e38", INAPP_FADE = "\u52d5\u4e00\u4e0b\u5c31\u6d88\u5931", INAPP_HIDE = "\u4e0d\u51fa\u73fe";
 const BODY_COLORS = [
   [1, 1, 1],             // #FFFFFF white
@@ -46,7 +50,32 @@ function frameRateRange(fps) {
 function restDurationForState(restSec, inapp, inAppNow) {
   const r = Math.max(0, Number(restSec) || 0);
   if (r <= 0) return 0;
-  return inAppNow && inapp === INAPP_FADE ? 0 : r; // such a visit ends by vanishing instead
+  return inAppNow && inapp === INAPP_FADE ? 0 : r; // such a visit ends by walking off instead
+}
+function orientationLayout(ori, baseW, baseH) {
+  const o = Number(ori) || 1;
+  // Relative to a portrait-fixed window: LandscapeRight (3) is +90 deg, LandscapeLeft (4) is -90 deg.
+  if (o === 3) return { ori: 3, w: baseH, h: baseW, angle: Math.PI / 2 };
+  if (o === 4) return { ori: 4, w: baseH, h: baseW, angle: -Math.PI / 2 };
+  if (o === 2) return { ori: 2, w: baseW, h: baseH, angle: Math.PI };
+  return { ori: 1, w: baseW, h: baseH, angle: 0 };
+}
+function rotZMatrix(a) {
+  const c = Math.abs(Math.cos(a)) < 1e-12 ? 0 : Math.cos(a);
+  const s = Math.abs(Math.sin(a)) < 1e-12 ? 0 : Math.sin(a);
+  return [c, s, 0, 0, s === 0 ? 0 : -s, c, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+}
+function clampOnScreen(pos, scale, sw, sh) {
+  const padX = EDGE_X * Math.max(0.8, scale), minY = TOP_SAFE + 26 * scale, maxY = Math.max(minY + 20, sh - BOTTOM_SAFE);
+  return [clamp(pos[0], padX, Math.max(padX, sw - padX)), clamp(pos[1], minY, maxY)];
+}
+function remapPos(pos, oldW, oldH, newW, newH, scale) {
+  const rx = clamp((Number(pos[0]) || 0) / Math.max(1, oldW), 0, 1);
+  const ry = clamp((Number(pos[1]) || 0) / Math.max(1, oldH), 0, 1);
+  return clampOnScreen([rx * newW, ry * newH], scale, newW, newH);
+}
+function walkDuration(dist, speed, minDur = 0.4, maxDur = MAX_WALK_DUR) {
+  return clamp(dist / (66 * Math.max(0.1, Number(speed) || 1)), minDur, maxDur);
 }
 function computeMode(s, env) {
   if (!env.on) return "off";
@@ -109,7 +138,18 @@ function pickNoteDrop(sw, sh, r = Math.random) {
   const [x, y] = clampBox(10 + r() * Math.max(1, sw - NOTE_W - 20), TOP_SAFE + 12 + r() * Math.max(1, sh - TOP_SAFE - NOTE_H - 34), NOTE_W, NOTE_H, sw, sh, TOP_SAFE + 8, 10);
   return [x + NOTE_W / 2, y + NOTE_H / 2];
 }
-const exitPoint = (from, sw, sh, scale) => [from[0] > sw / 2 ? sw + 28 * scale : -28 * scale, clamp(from[1] + rand(-24, 24), TOP_SAFE + 40, sh - 44)];
+function pickEdgePoint(sw, sh, scale, r = Math.random) {
+  const edge = Math.min(3, Math.floor(r() * 4));
+  const u = clamp(r(), 0, 1);
+  const padX = Math.min(sw * 0.25, 52), padY = Math.min(sh * 0.25, 80);
+  const x = padX + u * Math.max(1, sw - padX * 2);
+  const y = padY + u * Math.max(1, sh - padY * 2);
+  if (edge === 0) return [x, -EDGE_OUT_TOP * scale];       // top
+  if (edge === 1) return [sw + EDGE_OUT_X * scale, y];     // right
+  if (edge === 2) return [x, sh + EDGE_OUT_BOT * scale];   // bottom
+  return [-EDGE_OUT_X * scale, y];                         // left
+}
+const exitPoint = (from, sw, sh, scale) => [from[0] > sw / 2 ? sw + EDGE_OUT_X * scale : -EDGE_OUT_X * scale, clamp(from[1] + rand(-24, 24), TOP_SAFE + 40, sh - 44)];
 function pickAction(s, r = Math.random) {
   const x = r();
   if (s.notes && x < 0.06) return "note";
@@ -152,6 +192,7 @@ function initCaches() {
     CAShapeLayer: cls("CAShapeLayer"), CALayer: cls("CALayer"), CATextLayer: cls("CATextLayer"),
     CAKeyframeAnimation: cls("CAKeyframeAnimation"), CABasicAnimation: cls("CABasicAnimation"),
     UIWindow: cls("UIWindow"), UIViewController: cls("UIViewController"), UIApplication: cls("UIApplication"),
+    ShimVC: cls("SBSystemApertureCaptureVisibilityShimViewController"),
     NSProcessInfo: cls("NSProcessInfo"),
   };
   const bc = cls("SBBacklightController"), lm = cls("SBLockScreenManager"), blsCls = cls("BLSBacklight");
@@ -227,6 +268,14 @@ const isLocked = () => !!lockMgr && canLocked && !!lockMgr.isUILocked();
 const isLowPower = () => !!procInfo && canLpm && !!procInfo.isLowPowerModeEnabled();
 // 1 = Home Screen, 2 = app switcher, 3 = app
 const envMode = () => (switcherCtrl && canEnvMode ? Number(switcherCtrl.unlockedEnvironmentMode()) : 1);
+const activeOri = () => {
+  const app = K && K.UIApplication ? K.UIApplication.sharedApplication() : null;
+  if (app && has(app, "activeInterfaceOrientation")) {
+    const o = Number(app.activeInterfaceOrientation());
+    if (o >= 1 && o <= 4) return o;
+  }
+  return 1;
+};
 
 function addTurnAnim(layer, keyPath, fromVal, toVal, fps) {
   const a = K.CABasicAnimation.animationWithKeyPath_(keyPath);
@@ -266,6 +315,7 @@ function buildGoose(index) {
     pose: null, bodyPathObj: null, neckPathObj: null, prevBodyPathObj: null, prevNeckPathObj: null,
     curveObj: null, carrying: false, justDropped: false, droppedAt: null,
     gait: "idle", colorsOn: null, lastScale: null, dead: false,
+    walkState: "idle", // "idle" | "waitingIn" | "walkingIn" | "walkingOut" | "outside"
   };
 }
 
@@ -312,9 +362,10 @@ const setScaleIfChanged = (g, scale) => {
 };
 
 let ui = null, winHidden = true, geese = [], muds = [], notes = [], honks = [];
-let on = true, legGen = 0, phaseTok = 0, fadeTok = 0, sw = 393, sh = 852;
-// One visit to apps: the geese move a little, stand, fade out, and stay away until the Home Screen is back.
-let vanished = false, visiting = false, visitTok = 0, faded = false;
+let on = true, legGen = 0, phaseTok = 0, fadeTok = 0;
+let baseW = 393, baseH = 852, curOri = 1, sw = 393, sh = 852;
+// One visit to apps: after appsecs the geese walk off random edges and stay away until Home is back.
+let vanished = false, visiting = false, visitTok = 0, needWalkIn = false;
 let phase = "stopped", lastActiveSec = 20, lastRestDur = 20, envQueued = false;
 const showWin = show => { if (ui && winHidden === show) { winHidden = !show; ui.win.setHidden_(!show); } };
 
@@ -327,6 +378,19 @@ function findScene() {
   for (const w of app.windows()) if (String(w.class()) === "SBHomeScreenWindow" && w.windowScene()) return w.windowScene();
   return null;
 }
+function applyContainerLayout(lay) {
+  curOri = lay.ori; sw = lay.w; sh = lay.h;
+  if (!ui) return;
+  noAnim(() => {
+    ui.container.setBounds_([0, 0, sw, sh]);
+    ui.container.setPosition_([baseW / 2, baseH / 2]);
+    ui.container.setTransform_(rotZMatrix(lay.angle));
+    ui.mudLayer.setFrame_([0, 0, sw, sh]);
+    ui.noteLayer.setFrame_([0, 0, sw, sh]);
+    ui.gooseLayer.setFrame_([0, 0, sw, sh]);
+    ui.fxLayer.setFrame_([0, 0, sw, sh]);
+  });
+}
 function ensureOverlay() {
   if (ui) return true;
   initCaches();
@@ -337,20 +401,29 @@ function ensureOverlay() {
   switcherCtrl = has(sbCtx, "switcherController") ? sbCtx.switcherController() : null;
   canEnvMode = has(switcherCtrl, "unlockedEnvironmentMode");
   if (!canEnvMode) log("Goose: SBSwitcherController unlockedEnvironmentMode unavailable");
-  const b = scene.screen().bounds();
-  sw = Math.min(b[2], b[3]) || device.width; sh = Math.max(b[2], b[3]) || device.height;
+  const scr = scene.screen();
+  const b = has(scr, "fixedCoordinateSpace") ? scr.fixedCoordinateSpace().bounds() : scr.bounds();
+  baseW = Math.min(b[2], b[3]) || device.width; baseH = Math.max(b[2], b[3]) || device.height;
+  const lay = orientationLayout(activeOri(), baseW, baseH);
+  curOri = lay.ori; sw = lay.w; sh = lay.h;
   const win = K.UIWindow.alloc().initWithWindowScene_(scene);
   if (!win) { log("Goose: failed to create overlay window"); return false; }
-  win.setFrame_([0, 0, sw, sh]); win.setWindowLevel_(1000000);
+  win.setFrame_([0, 0, baseW, baseH]); win.setWindowLevel_(1000000);
   win.setBackgroundColor_(K.UIColor.clearColor());
   win.setUserInteractionEnabled_(false); win.layer().setAllowsHitTesting_(false);
-  const vc = K.UIViewController.alloc().init(), host = vc.view();
-  host.setFrame_([0, 0, sw, sh]); host.setBackgroundColor_(K.UIColor.clearColor());
+  const vcCls = K.ShimVC || K.UIViewController;
+  if (!K.ShimVC) log("Goose: SBSystemApertureCaptureVisibilityShimViewController unavailable, using UIViewController");
+  const vc = vcCls.alloc().init(), host = vc.view();
+  host.setFrame_([0, 0, baseW, baseH]); host.setBackgroundColor_(K.UIColor.clearColor());
   host.setUserInteractionEnabled_(false); host.layer().setAllowsHitTesting_(false);
   win.setRootViewController_(vc); win.setHidden_(false); winHidden = false;
   whenGone(win, "setHidden:", 1);
-  const mk = () => { const l = K.CALayer.layer(); l.setFrame_([0, 0, sw, sh]); l.setAllowsHitTesting_(false); host.layer().addSublayer_(l); return l; };
-  ui = { win, host, mudLayer: mk(), noteLayer: mk(), gooseLayer: mk(), fxLayer: mk() };
+  const container = K.CALayer.layer();
+  container.setAllowsHitTesting_(false);
+  host.layer().addSublayer_(container);
+  const mk = () => { const l = K.CALayer.layer(); l.setFrame_([0, 0, sw, sh]); l.setAllowsHitTesting_(false); container.addSublayer_(l); return l; };
+  ui = { win, host, container, mudLayer: mk(), noteLayer: mk(), gooseLayer: mk(), fxLayer: mk() };
+  applyContainerLayout(lay);
   return true;
 }
 
@@ -448,18 +521,33 @@ function setGait(g, mode, force) {
   g.footL.removeAnimationForKey_("step"); g.footR.removeAnimationForKey_("step");
 }
 
-function freezeGoose(g, scale) {
-  let pos = g.pos;
+function currentPos(g) {
   const hasPosAnim = has(g.root, "animationForKey:") && !!g.root.animationForKey_("pos");
   if (hasPosAnim && has(g.root, "presentationLayer")) {
     const pres = g.root.presentationLayer();
     if (pres && has(pres, "position")) {
       const pp = pres.position();
-      if (Array.isArray(pp) && Number.isFinite(pp[0]) && Number.isFinite(pp[1])) pos = pp;
+      if (Array.isArray(pp) && Number.isFinite(pp[0]) && Number.isFinite(pp[1])) return [pp[0], pp[1]];
     }
   }
-  const padX = EDGE_X * Math.max(0.8, scale), minY = TOP_SAFE + 26 * scale, maxY = Math.max(minY + 20, sh - BOTTOM_SAFE);
-  pos = [clamp(pos[0], padX, Math.max(padX, sw - padX)), clamp(pos[1], minY, maxY)];
+  return [g.pos[0], g.pos[1]];
+}
+
+function stopGooseMotion(g) {
+  const pos = currentPos(g);
+  noAnim(() => {
+    g.root.removeAnimationForKey_("pos");
+    g.root.removeAnimationForKey_("z");
+    g.root.setPosition_(pos);
+    g.root.setZPosition_(pos[1]);
+  });
+  g.pos = pos; g.carrying = false; g.justDropped = false; g.droppedAt = null; g.curveObj = null;
+  return pos;
+}
+
+function freezeGoose(g, scale, shouldClamp = true) {
+  let pos = currentPos(g);
+  if (shouldClamp) pos = clampOnScreen(pos, scale, sw, sh);
   noAnim(() => {
     g.root.removeAllAnimations(); g.wobble.removeAllAnimations();
     g.footL.removeAllAnimations(); g.footR.removeAllAnimations();
@@ -504,7 +592,12 @@ function readEnv() {
 }
 
 function nextLeg(g, myGen) {
-  if (!on || myGen !== legGen || phase !== "active" || g.dead || !ui) return;
+  if (!on || myGen !== legGen || g.dead || !ui) return;
+  if (phase === "leaving") {
+    if (g.walkState === "idle") walkOutGoose(g, settings(), myGen, visitTok);
+    return;
+  }
+  if (phase !== "active" || g.walkState !== "idle") return;
   const s = settings(), env = readEnv(), mode = computeMode(s, env);
   if (mode !== "run") { evaluate("leg"); return; }
   showWin(true);
@@ -570,7 +663,7 @@ function scheduleWake(restDur) {
   });
 }
 
-function stopAllAnimations(s, fade) {
+function stopAllAnimations(s, fade, shouldClamp = true) {
   legGen++; phaseTok++; fadeTok++;
   dropLayers(honks);
   if (fade) {
@@ -580,12 +673,12 @@ function stopAllAnimations(s, fade) {
     dropLayers(muds);
     dropLayers(notes);
   }
-  for (const g of geese) freezeGoose(g, s.scale);
+  for (const g of geese) { g.walkState = "idle"; freezeGoose(g, s.scale, shouldClamp); }
 }
 
 function enterRest(s, restDur) {
   phase = "resting";
-  stopAllAnimations(s, true);
+  stopAllAnimations(s, true, true);
   scheduleWake(restDur);
 }
 
@@ -597,6 +690,7 @@ function enterActive(s, env) {
   for (let i = 0; i < geese.length; i++) {
     const g = geese[i];
     if (g.dead) continue;
+    g.walkState = "idle";
     if (i === 0) nextLeg(g, myGen);
     else after(i * 0.25 + rand(0, 0.15), () => nextLeg(g, myGen));
   }
@@ -605,7 +699,193 @@ function enterActive(s, env) {
   if (restDur > 0) scheduleActiveEnd(s.active);
 }
 
-function syncGeese(s) {
+function checkAllOutside(tok) {
+  if (tok !== visitTok || phase !== "leaving" || !on) return;
+  if (geese.some(g => !g.dead && g.walkState !== "outside")) return;
+  endVisit();
+  vanished = true;
+  stopAllAnimations(settings(), false, false);
+  phase = "stopped";
+  showWin(false);
+}
+
+function walkOutGoose(g, s, myGen, tok) {
+  if (tok !== visitTok || myGen !== legGen || phase !== "leaving" || !on || g.dead) return;
+  if (g.walkState === "walkingOut" || g.walkState === "outside") return;
+  if (g.walkState === "waitingIn") {
+    freezeGoose(g, s.scale, false);
+    g.walkState = "outside";
+    checkAllOutside(tok);
+    return;
+  }
+  const from = stopGooseMotion(g);
+  g.walkState = "walkingOut";
+  const to = pickEdgePoint(sw, sh, s.scale);
+  const dur = walkDuration(curveLen(from, makeCurve(from, to, 0), to), s.speed, 0.4, MAX_WALK_DUR);
+  moveLeg(g, to, dur, false, false, s.scale, s.fps, null, null);
+  after(dur + 0.05, () => {
+    if (tok !== visitTok || myGen !== legGen || phase !== "leaving" || !on || g.dead) return;
+    freezeGoose(g, s.scale, false);
+    g.walkState = "outside";
+    checkAllOutside(tok);
+  });
+}
+
+function walkInGoose(g, s, myGen, from) {
+  if (myGen !== legGen || phase !== "active" || !on || g.dead) return;
+  g.pos = [from[0], from[1]];
+  g.walkState = "walkingIn";
+  const to = pickTarget(from, sw, sh, s.scale);
+  const dur = walkDuration(curveLen(from, makeCurve(from, to, 0), to), s.speed, 0.6, MAX_WALK_DUR);
+  moveLeg(g, to, dur, false, false, s.scale, s.fps, null, null);
+  after(dur + 0.05, () => {
+    if (myGen !== legGen || phase !== "active" || !on || g.dead) return;
+    g.walkState = "idle";
+    nextLeg(g, myGen);
+  });
+}
+
+function enterWalkingIn(s, env) {
+  phase = "active";
+  legGen++; phaseTok++;
+  showWin(true);
+  const myGen = legGen;
+  for (let i = 0; i < geese.length; i++) {
+    const g = geese[i];
+    if (g.dead) continue;
+    freezeGoose(g, s.scale, false);
+    const startPos = pickEdgePoint(sw, sh, s.scale);
+    noAnim(() => {
+      g.root.setPosition_(startPos);
+      g.root.setZPosition_(startPos[1]);
+      setScaleIfChanged(g, s.scale);
+    });
+    g.pos = startPos;
+    g.walkState = "waitingIn";
+    const delay = i === 0 ? rand(0, 0.15) : rand(0.1, EXIT_STAGGER);
+    after(delay, () => {
+      if (myGen !== legGen || phase !== "active" || !on || g.dead || g.walkState !== "waitingIn") return;
+      walkInGoose(g, settings(), myGen, g.pos);
+    });
+  }
+  const restDur = restDurationForState(s.rest, s.inapp, env.inAppNow);
+  lastRestDur = restDur;
+  if (restDur > 0) scheduleActiveEnd(s.active);
+}
+
+function turnBackIn(s, env) {
+  phase = "active";
+  legGen++; phaseTok++;
+  showWin(true);
+  const myGen = legGen;
+  for (let i = 0; i < geese.length; i++) {
+    const g = geese[i];
+    if (g.dead) continue;
+    if (g.walkState === "outside" || g.walkState === "waitingIn") {
+      const startPos = g.walkState === "outside" ? pickEdgePoint(sw, sh, s.scale) : g.pos;
+      freezeGoose(g, s.scale, false);
+      noAnim(() => { g.root.setPosition_(startPos); g.root.setZPosition_(startPos[1]); });
+      g.pos = startPos;
+      g.walkState = "waitingIn";
+      const delay = i === 0 ? rand(0, 0.15) : rand(0.1, EXIT_STAGGER);
+      after(delay, () => {
+        if (myGen !== legGen || phase !== "active" || !on || g.dead || g.walkState !== "waitingIn") return;
+        walkInGoose(g, settings(), myGen, g.pos);
+      });
+    } else if (g.walkState === "walkingOut") {
+      const from = stopGooseMotion(g);
+      walkInGoose(g, s, myGen, from);
+    } else {
+      g.walkState = "idle";
+      nextLeg(g, myGen);
+    }
+  }
+  const restDur = restDurationForState(s.rest, s.inapp, env.inAppNow);
+  lastRestDur = restDur;
+  if (restDur > 0) scheduleActiveEnd(s.active);
+}
+
+function beginLeaving(s, tok) {
+  phase = "leaving";
+  phaseTok++;
+  dropLayers(honks);
+  fadeOutAndDrop(muds, s.fps);
+  fadeOutAndDrop(notes, s.fps);
+  const myGen = legGen;
+  for (let i = 0; i < geese.length; i++) {
+    const g = geese[i];
+    if (g.dead) continue;
+    if (g.walkState === "waitingIn" || g.walkState === "outside") {
+      freezeGoose(g, s.scale, false);
+      g.walkState = "outside";
+      continue;
+    }
+    const delay = i === 0 ? 0 : rand(0.1, EXIT_STAGGER);
+    if (delay <= 0) walkOutGoose(g, s, myGen, tok);
+    else after(delay, () => walkOutGoose(g, settings(), myGen, tok));
+  }
+  checkAllOutside(tok);
+}
+
+function syncOrientation(s) {
+  if (!ui) return false;
+  const targetOri = activeOri();
+  if (targetOri === curOri) return false;
+  const oldW = sw, oldH = sh;
+  const lay = orientationLayout(targetOri, baseW, baseH);
+  applyContainerLayout(lay);
+  dropLayers(muds); dropLayers(notes); dropLayers(honks);
+  if (vanished || phase === "stopped") return true;
+  if (phase === "paused" || phase === "resting") {
+    for (const g of geese) {
+      if (g.dead) continue;
+      const np = remapPos(currentPos(g), oldW, oldH, sw, sh, s.scale);
+      g.pos = np;
+      freezeGoose(g, s.scale, true);
+    }
+    return true;
+  }
+  if (phase === "leaving") {
+    const myGen = legGen, tok = visitTok;
+    for (const g of geese) {
+      if (g.dead || g.walkState === "outside") continue;
+      if (g.walkState === "waitingIn") { g.walkState = "outside"; continue; }
+      const np = remapPos(currentPos(g), oldW, oldH, sw, sh, s.scale);
+      freezeGoose(g, s.scale, false);
+      g.pos = np;
+      noAnim(() => { g.root.setPosition_(np); g.root.setZPosition_(np[1]); });
+      g.walkState = "idle";
+      walkOutGoose(g, s, myGen, tok);
+    }
+    checkAllOutside(tok);
+    return true;
+  }
+  // phase === "active"
+  const myGen = ++legGen;
+  for (const g of geese) {
+    if (g.dead) continue;
+    if (g.walkState === "waitingIn") {
+      const startPos = pickEdgePoint(sw, sh, s.scale);
+      g.pos = startPos;
+      noAnim(() => { g.root.setPosition_(startPos); g.root.setZPosition_(startPos[1]); });
+      const delay = rand(0, EXIT_STAGGER);
+      after(delay, () => {
+        if (myGen !== legGen || phase !== "active" || !on || g.dead || g.walkState !== "waitingIn") return;
+        walkInGoose(g, settings(), myGen, g.pos);
+      });
+      continue;
+    }
+    const np = remapPos(currentPos(g), oldW, oldH, sw, sh, s.scale);
+    freezeGoose(g, s.scale, false);
+    g.pos = np;
+    noAnim(() => { g.root.setPosition_(np); g.root.setZPosition_(np[1]); });
+    g.walkState = "idle";
+    nextLeg(g, myGen);
+  }
+  return true;
+}
+
+function syncGeese(s, deferStart) {
   if (!s.mud) dropLayers(muds);
   if (!s.notes) dropLayers(notes);
   if (!s.honk) dropLayers(honks);
@@ -615,11 +895,11 @@ function syncGeese(s) {
     while (geese.length > s.count) { const g = geese.pop(); g.dead = true; g.root.removeFromSuperlayer(); }
   });
   while (geese.length < s.count) {
-    const g = buildGoose(geese.length); g.pos = [rand(48, sw - 48), rand(TOP_SAFE + 60, sh - 100)];
+    const g = buildGoose(geese.length); g.pos = [rand(48, Math.max(49, sw - 48)), rand(TOP_SAFE + 60, Math.max(TOP_SAFE + 61, sh - 100))];
     applyPose(g, rand(0, Math.PI * 2), 0, false, s.fps);
     noAnim(() => { g.root.setPosition_(g.pos); g.root.setZPosition_(g.pos[1]); setScaleIfChanged(g, s.scale); });
     paintGoose(g, s.colors); noAnim(() => ui.gooseLayer.addSublayer_(g.root)); geese.push(g);
-    if (phase === "active") { const myGen = legGen; after(rand(0.15, 0.9), () => nextLeg(g, myGen)); }
+    if (!deferStart && phase === "active") { const myGen = legGen; after(rand(0.15, 0.9), () => nextLeg(g, myGen)); }
   }
   for (const g of geese) {
     paintGoose(g, s.colors);
@@ -636,58 +916,83 @@ function clearAll() {
   geese = []; dropLayers(muds); dropLayers(notes); dropLayers(honks);
 }
 
-function fadeGeese(out, fps) {
-  if (faded === out) return;
-  faded = out;
-  const a = K.CABasicAnimation.animationWithKeyPath_("opacity");
-  a.setFromValue_(out ? 1 : 0); a.setToValue_(out ? 0 : 1); a.setDuration_(out ? VANISH_DUR : APPEAR_DUR);
-  capAnim(a, fps);
-  noAnim(() => ui.gooseLayer.setOpacity_(out ? 0 : 1));
-  ui.gooseLayer.addAnimation_forKey_(a, "vanish");
-}
 function endVisit() { visiting = false; visitTok++; }
 function startVisit(s) {
   visiting = true; phaseTok++;
   const tok = ++visitTok;
   after(s.appsecs, () => {
     if (tok !== visitTok || !on) return;
-    stopAllAnimations(s, true); phase = "leaving";
-    after(STAND_DUR, () => {
-      if (tok !== visitTok || !on) return;
-      fadeGeese(true, s.fps);
-      after(VANISH_DUR + 0.05, () => { if (tok === visitTok && on) { vanished = true; evaluate("vanished"); } });
-    });
+    const cs = settings(), env = readEnv(), mode = computeMode(cs, env);
+    if (mode === "paused") { vanished = true; endVisit(); evaluate("vanished"); return; }
+    if (mode !== "run" || !env.inAppNow || env.locked || cs.inapp !== INAPP_FADE) { endVisit(); evaluate("visit"); return; }
+    beginLeaving(cs, tok);
   });
 }
 
 function evaluate(reason) {
   try {
-    if (!on) { endVisit(); vanished = false; clearAll(); showWin(false); return; }
+    if (!on) { endVisit(); vanished = false; needWalkIn = false; clearAll(); showWin(false); return; }
     if (!ensureOverlay()) return;
     const s = settings();
-    // A changed setting shows the geese again, since settings are edited inside an app.
-    if (reason === "pref" && (visiting || vanished)) { endVisit(); vanished = false; }
-    if (vanished && envMode() === 1 && !isLocked()) vanished = false;
+    syncOrientation(s);
+    const wasLeaving = phase === "leaving";
+    let cameFromPref = false;
+    // A changed setting brings vanished/leaving geese back for a preview, then starts a fresh visit.
+    if (reason === "pref" && (visiting || vanished || wasLeaving)) {
+      if (vanished) { vanished = false; needWalkIn = true; cameFromPref = true; }
+      else if (wasLeaving) cameFromPref = true;
+      endVisit();
+    }
+    const env0 = readEnv();
+    if (vanished && env0.atHome && !env0.locked) { vanished = false; needWalkIn = true; }
     const env = readEnv(), mode = computeMode(s, env);
     if (mode === "hidden") {
+      const wasEnteringOrLeaving = phase === "leaving" || geese.some(g => g.walkState === "waitingIn" || g.walkState === "walkingIn" || g.walkState === "outside");
+      if (s.inapp === INAPP_HIDE && env.inAppNow && !env.locked && env.screenActive) needWalkIn = true;
+      else if (!vanished && wasEnteringOrLeaving) needWalkIn = true;
       endVisit();
-      if (phase !== "stopped" || !winHidden) { stopAllAnimations(s, false); phase = "stopped"; showWin(false); }
+      if (phase !== "stopped" || !winHidden) { stopAllAnimations(s, false, true); phase = "stopped"; showWin(false); }
       return;
     }
-    syncGeese(s);
+    const walkInOnHome = needWalkIn && (env.atHome || cameFromPref);
+    if (needWalkIn && !env.atHome && !cameFromPref && !env.locked) needWalkIn = false;
+    const willWalkIn = mode === "run" && (walkInOnHome || (wasLeaving && (env.atHome || env.locked || s.inapp !== INAPP_FADE || cameFromPref)));
+    syncGeese(s, willWalkIn);
+    if (mode === "paused") {
+      if (phase === "leaving") {
+        endVisit();
+        vanished = true;
+        stopAllAnimations(s, false, true);
+        phase = "stopped";
+        showWin(false);
+        return;
+      }
+      needWalkIn = false;
+      showWin(true);
+      if (phase !== "paused" || geese.some(g => g.walkState !== "idle")) { stopAllAnimations(s, true, true); phase = "paused"; }
+      if (s.inapp === INAPP_FADE && env.inAppNow && !env.locked && !visiting) startVisit(s);
+      return;
+    }
+    if (wasLeaving && !cameFromPref && s.inapp === INAPP_FADE && env.inAppNow && !env.locked) return;
+    if (wasLeaving && (env.atHome || env.locked || s.inapp !== INAPP_FADE || cameFromPref)) {
+      endVisit();
+      needWalkIn = false;
+      turnBackIn(s, env);
+      if (s.inapp === INAPP_FADE && env.inAppNow && !env.locked) startVisit(s);
+      return;
+    }
+    if (walkInOnHome) {
+      needWalkIn = false;
+      enterWalkingIn(s, env);
+      if (s.inapp === INAPP_FADE && env.inAppNow && !env.locked && !visiting) startVisit(s);
+      return;
+    }
     if (s.inapp === INAPP_FADE && env.inAppNow && !env.locked) {
       if (!visiting) startVisit(s);
-      else if (phase === "leaving") return;
     } else if (visiting && (env.atHome || env.locked || s.inapp !== INAPP_FADE)) {
       endVisit();
       const rest = restDurationForState(s.rest, s.inapp, env.inAppNow);
       if (phase === "active" && rest > 0) scheduleActiveEnd(s.active);
-    } else if (phase === "leaving") return;
-    fadeGeese(false, s.fps);
-    if (mode === "paused") {
-      showWin(true);
-      if (phase !== "paused") { stopAllAnimations(s, true); phase = "paused"; }
-      return;
     }
     showWin(true);
     const restDur = restDurationForState(s.rest, s.inapp, env.inAppNow);
@@ -735,6 +1040,12 @@ function installHooks() {
       if (on) queueEnv("app");
     });
   } else log("Goose: SBSwitcherController transition hook unavailable");
+  if (classHas("SBSwitcherController", "_updateContentViewInterfaceOrientation:")) {
+    hook("SBSwitcherController", "_updateContentViewInterfaceOrientation:", (self, orig, ori) => {
+      orig(ori);
+      if (on) queueEnv("orient");
+    });
+  } else log("Goose: SBSwitcherController orientation hook unavailable");
 }
 
 function apply(reason) {
