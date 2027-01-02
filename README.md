@@ -20,6 +20,7 @@ jinsb 的 tweak 來源。在 jinsb → Sources → + 貼上：
 | Flurry | 螢幕上飄雪、下雨、落櫻、螢火蟲、煙火 | 只在 iOS 27.0 模擬器測過；耗電沒測 |
 | Waves | 播音樂時鎖定畫面底部的波浪，跟著專輯封面的顏色 | 只在 iOS 27.0 模擬器測過；沒有真的播過音樂 |
 | CRT | 解鎖時的老電視、圓孔、布幕、百葉窗、雜訊轉場 | 只在 iOS 27.0 模擬器測過；來電和鎖定畫面相機沒測 |
+| PullOver Pro Fix | 修補 PullOver Pro：手機轉橫時灰色面板卡在畫面上。要和 PullOver Pro 一起開 | 只在 iOS 27.0 模擬器配 PullOver Pro 1.1.2 測過 |
 
 ## 使用
 

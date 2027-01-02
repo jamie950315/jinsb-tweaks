@@ -1,0 +1,12 @@
+{
+ "id": "dev.0ruka.pulloverfix",
+ "name": "PullOver Pro Fix",
+ "version": "0.1.0",
+ "author": "Jamie",
+ "description": "修補 PullOver Pro：手機轉橫時，灰色面板不再卡在畫面上。要和 PullOver Pro 一起開著，不會改動它本身。",
+ "section": "System",
+ "prefs": [
+  { "key": "hide", "title": "橫向時藏起把手", "kind": "switch", "default": true },
+  { "kind": "note", "title": "關掉的話，橫向時把手會留在手機本身的長邊上，拉出來的 App 是直的。" }
+ ]
+}

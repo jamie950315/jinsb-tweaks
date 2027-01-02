@@ -1,0 +1,21 @@
+{
+ "id": "dev.0ruka.pulloverfix",
+ "name": "PullOver Pro Fix",
+ "version": "0.1.0",
+ "author": "Jamie",
+ "description": "修補 PullOver Pro：手機轉橫時，灰色面板不再卡在畫面上。要和 PullOver Pro 一起開著，不會改動它本身。",
+ "section": "System",
+ "prefs": [
+  {
+   "key": "hide",
+   "title": "橫向時藏起把手",
+   "kind": "switch",
+   "default": true
+  },
+  {
+   "kind": "note",
+   "title": "關掉的話，橫向時把手會留在手機本身的長邊上，拉出來的 App 是直的。"
+  }
+ ],
+ "script": "// PullOver Pro Fix for jinsb, iOS 27. A companion to PullOver Pro by c1d3r and Jond_ie; it contains none of its code.\n// PullOver Pro parks its panel just past the right edge of a portrait screen. iOS turns its window with a landscape app, so\n// the panel ends up in plain sight whenever the tweak misses the turn. This keeps the window fixed to the screen's own\n// portrait coordinates and cuts off whatever is past its edges, so the parked panel has nowhere to show.\nconst VERSION = \"0.1.0\", LEVEL = 1999, NAME = /\\bPullOver-/;\nconst ROTATE = \"_rotateWindowToOrientation:updateStatusBar:duration:skipCallbacks:\";\nconst has = (o, sel) => !!o && !!o.respondsToSelector_(sel);\nconst classHas = (name, sel) => { const c = cls(name); return !!c && !!c.instancesRespondToSelector_(sel); };\n\nlet on = true, held = null, queued = false;   // held: { win, root }, the window and the controller it came with\n\nconst app = () => cls(\"UIApplication\").sharedApplication();\nconst sideways = () => Number(app().activeInterfaceOrientation()) >= 3;\n// PullOver Pro makes a new window each time it is started, and the old ones stay around hidden.\nfunction findWindow() {\n  const windows = app().windows();\n  let last = null;\n  for (let i = 0; i < windows.length; i++) {\n    const w = windows[i];\n    if (Number(w.windowLevel()) !== LEVEL || !NAME.test(String(w.description()))) continue;\n    if (!w.isHidden()) return w;\n    last = w;\n  }\n  return last;\n}\nfunction straighten(win) {\n  const b = win.windowScene().screen().fixedCoordinateSpace().bounds();\n  win._rotateWindowToOrientation_updateStatusBar_duration_skipCallbacks_(1, false, 0, true);\n  win.setFrame_([0, 0, Number(b[2]), Number(b[3])]);\n}\nfunction hold(win) {\n  const Fixed = cls(\"SBSystemApertureCaptureVisibilityShimViewController\");   // from the Dynamic Island, never turns\n  if (!Fixed || !has(win, ROTATE)) return log(\"PullOver Pro Fix: this iOS version is not supported\");\n  const root = win.rootViewController(), vc = Fixed.alloc().init();\n  vc.view().setBackgroundColor_(cls(\"UIColor\").clearColor());\n  vc.view().setUserInteractionEnabled_(false);\n  win.setRootViewController_(vc);\n  straighten(win);\n  win.setClipsToBounds_(true);\n  whenGone(win, \"setAlpha:\", 1);\n  held = { win, root, alpha: 1 };\n  log(\"PullOver Pro Fix: holding its window\");\n}\nfunction release() {\n  if (!held) return;\n  const { win, root } = held;\n  held = null;\n  win.setAlpha_(1); win.setClipsToBounds_(false);\n  if (root) win.setRootViewController_(root);\n}\nfunction refresh() {\n  try {\n    if (!on) return release();\n    const turned = sideways();\n    if (!held || held.win.isHidden()) {\n      const win = findWindow();\n      if (win && !(held && held.win.isEqual_(win))) hold(win);\n    }\n    if (!held) return;\n    const alpha = turned && pref(\"hide\") !== false ? 0 : 1;\n    if (alpha !== held.alpha) { held.alpha = alpha; held.win.setAlpha_(alpha); }\n  } catch (e) { log(\"PullOver Pro Fix:\", String(e)); }\n}\nfunction queue() {\n  if (!on || queued) return;\n  queued = true;\n  after(0.05, () => { queued = false; refresh(); });\n}\nfunction follow(sel) {\n  if (!classHas(\"SBSwitcherController\", sel)) return log(\"PullOver Pro Fix: no\", sel);\n  hook(\"SBSwitcherController\", sel, (self, orig, ...args) => { orig(...args); queue(); });\n}\nfollow(\"_updateContentViewInterfaceOrientation:\");\nfollow(\"layoutStateTransitionCoordinator:transitionDidEndWithTransitionContext:\");\nonPrefs(refresh);\nonSwitch(v => { on = !!v; refresh(); });\nrefresh();\n[1.5, 4].forEach(t => after(t, refresh));     // PullOver Pro makes its window a second after it starts\nlog(\"PullOver Pro Fix\", VERSION, \"ready\");\n"
+}

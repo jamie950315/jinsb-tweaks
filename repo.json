@@ -114,6 +114,16 @@
    "sha256": "e334e0dd5573fc534443d8f2fd77ed95cc154442ef163198f24e748b541016ec"
   },
   {
+   "id": "dev.0ruka.pulloverfix",
+   "name": "PullOver Pro Fix",
+   "version": "0.1.0",
+   "author": "Jamie",
+   "description": "修補 PullOver Pro：手機轉橫時，灰色面板不再卡在畫面上。要和 PullOver Pro 一起開著，不會改動它本身。",
+   "section": "System",
+   "file": "packages/dev.0ruka.pulloverfix-0.1.0.json",
+   "sha256": "1a6a9bd2347cad3b191cb78db322327604186787135595c839dc8f81f9c1bbae"
+  },
+  {
    "id": "dev.0ruka.skipbuttons",
    "name": "SkipButtons",
    "version": "0.1.0",
