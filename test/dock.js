@@ -1,11 +1,14 @@
 // Runs PadDock/tweak.js against a pretend runtime and checks which releases keep the dock.
 const fs = require("fs"), path = require("path"), assert = require("assert");
 const src = fs.readFileSync(path.join(__dirname, "../source/tweaks/PadDock/tweak.js"), "utf8");
-let release, flip, useDock, logs = [], later = [], prefs = { easy: true, share: 20, library: true, recents: 3 };
+let release, center, flip, useDock, logs = [], later = [], prefs = { easy: true, share: 20, library: true, recents: 3 };
 const KEEP = { dock: "stays", class: () => "SBPresentDockSwitcherEventResponse" };
-const cls = n => n === "SBPresentDockSwitcherEventResponse" ? { alloc: () => ({ init: () => KEEP }) } : null;
+const DOCK_LIST = [0, 730.7, 393, 109.3], SCREEN = [0, 0, 393, 852];
+const ROOT = { view: () => ({ bounds: () => SCREEN }), dockListView: () => ({ bounds: () => null, convertRect_toView_: () => DOCK_LIST }) };
+const ICONS = { sharedInstance: () => ({ iconManager: () => ({ rootFolderController: () => ROOT }) }) };
+const cls = n => n === "SBIconController" ? ICONS : n === "SBPresentDockSwitcherEventResponse" ? { alloc: () => ({ init: () => KEEP }) } : null;
 new Function("cls", "always", "hook", "pref", "log", "onPrefs", "onSwitch", "after", "useDock", src + "\nuseDock(dock => { ui = dock && { dock }; });")(
-  cls, () => () => {}, (c, s, f) => { release = f; }, k => prefs[k], (...a) => logs.push(a.join(" ")), () => {}, f => { flip = f; }, (s, f) => { later.push(f); }, f => { useDock = f; });
+  cls, () => () => {}, (c, s, f) => { if (s === "setCenteringRect:") center = f; else release = f; }, k => prefs[k], (...a) => logs.push(a.join(" ")), () => {}, f => { flip = f; }, (s, f) => { later.push(f); }, f => { useDock = f; });
 // Dock height 100 on an 852 pt screen: the 20% line is at y 832.
 const go = ({ y, v = 0, to = 0, canceled = false, side = false, ios = null }) => release({
   valueForKey_: () => ({ currentFinalDestination: () => to }), _rubberbandedOutOfDockHorizontally: () => side,
@@ -38,7 +41,11 @@ writable = false; go({ y: 780 }); assert.deepStrictEqual(settle(9, false), [1, 0
 for (const o of [{ y: 840 }, { y: 780, to: 4 }, { y: 780, to: 2 }, { y: 780, canceled: true }, { y: 780, ios: own }, { y: 780, to: 4, ios: KEEP }]) {
   go(o); assert.deepStrictEqual(settle(9, true), [], JSON.stringify(o));
 }
-useDock(null);
+// A folder of the dock that waits on the Home Screen is centered on the screen, not on the hidden stock dock.
+const placed = rect => { let at; center(null, r => { at = r; }, rect); return at; };
+assert.deepStrictEqual(placed([0, 730.67, 393, 109.33]), SCREEN); assert.deepStrictEqual(placed([0, 80, 393, 640]), [0, 80, 393, 640]);
+flip(false); assert.deepStrictEqual(placed(DOCK_LIST), DOCK_LIST); flip(true); later = [];
+useDock(null); assert.deepStrictEqual(placed(DOCK_LIST), DOCK_LIST);
 prefs.easy = false; leaves({ y: 780 }); prefs.easy = true;
 flip(false); leaves({ y: 780 });
 console.log("Pad Dock: all releases as expected");

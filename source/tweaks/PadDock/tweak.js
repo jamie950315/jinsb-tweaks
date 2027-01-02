@@ -2,8 +2,9 @@
 // How to make SpringBoard create the dock was learned from Cyanide (kolbicz, after hxhlb/cyanide, AGPL-3.0).
 //
 // A hook makes SpringBoard wait for this script, and the dock lays itself out while folders and apps open, so hooks there
-// disturb those animations. The only one in here runs once, when a finger is lifted. always() costs nothing.
-const VERSION = "0.1.7";
+// disturb those animations. The two in here run once each: when a finger is lifted, and as a folder is about to be placed.
+// always() costs nothing.
+const VERSION = "0.1.8";
 const DOCK = "SBFloatingDockController", LIBRARY_KEY = "SBAppLibraryInDockEnabled";
 const has = (obj, sel) => !!obj && !!obj.respondsToSelector_(sel);
 const ask = (obj, sel) => has(obj, sel) ? obj[sel]() : null;
@@ -66,6 +67,19 @@ function keep() {
     } catch (e) { log("Pad Dock: keep", String(e)); }
   });
 }
+
+// When an app opens from a folder in the dock, iOS hands the folder to the Home Screen until you are back. The Home Screen
+// centers it on the list its icon is in. An iPad finds none there; here that is the hidden stock dock, so the folder waited at
+// the bottom of the screen and then jumped. Center it on the whole screen, where the floating dock shows it too.
+hook("SBFloatyFolderControllerConfiguration", "setCenteringRect:", (self, orig, rect) => {
+  if (!on || !ui || !ui.dock) return orig(rect);
+  try {
+    const root = shared("SBIconController").iconManager().rootFolderController(), list = root.dockListView(), view = root.view();
+    const stock = list.convertRect_toView_(list.bounds(), view);
+    if (stock.every((value, i) => Math.abs(value - rect[i]) < 1)) return orig(view.bounds());
+  } catch (e) { log("Pad Dock: folder", String(e)); }
+  return orig(rect);
+});
 
 let ui = null;            // { context, scene, home, stock, dock }
 let on = true, setLibraryKey = false;
