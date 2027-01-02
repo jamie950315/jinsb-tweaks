@@ -2,7 +2,7 @@
 // All motion runs in the render server via Core Animation; hooks return immediately and only read
 // sectionIdentifier (never title, text, or sender). Classes, timing functions, animation templates,
 // and layer state are cached so warm plays send very few cross-process ObjC messages.
-const VERSION = "0.1.1";
+const VERSION = "0.1.2";
 const FALLBACK = [0.76, 0.89, 1.0], PREVIEW_RGB = [0.18, 0.68, 1.0];
 const PALETTES = {
   Rainbow: [[1, 0.23, 0.36], [1, 0.62, 0.04], [1, 0.9, 0.12], [0.18, 0.86, 0.45], [0.08, 0.74, 1], [0.36, 0.36, 1], [0.85, 0.25, 1], [1, 0.23, 0.36]],
@@ -223,6 +223,13 @@ function ensureAnims(u, style) {
 // An ordinary root controller lets iOS turn the window with a landscape app while the layers keep their portrait size. This one
 // from the Dynamic Island never turns, so the window stays fixed to the screen's own portrait coordinates.
 const fixedController = () => (C("SBSystemApertureCaptureVisibilityShimViewController") || C("UIViewController")).alloc().init();
+// A window made while the phone is sideways starts out turned, and the fixed controller would keep it that way for good.
+const ROTATE = "_rotateWindowToOrientation:updateStatusBar:duration:skipCallbacks:";
+function keepPortrait(win, frame) {
+  if (win.respondsToSelector_(ROTATE)) win._rotateWindowToOrientation_updateStatusBar_duration_skipCallbacks_(1, false, 0, true);
+  else log("Edgy: cannot straighten the overlay window");
+  win.setFrame_(frame);
+}
 function ensureUI() {
   if (ui) return ui;
   const scene = findScene(), screen = scene ? scene.screen() : C("UIScreen").mainScreen();
@@ -233,7 +240,7 @@ function ensureUI() {
   win.setUserInteractionEnabled_(false); win.setOpaque_(false); win.setHidden_(true);
   const root = fixedController(), v = root.view();
   v.setBackgroundColor_(uiColor(0, 0, 0, 0)); v.setUserInteractionEnabled_(false); v.setFrame_(bounds);
-  win.setRootViewController_(root);
+  win.setRootViewController_(root); keepPortrait(win, bounds);
   for (const l of [win.layer(), v.layer()]) if (has(l, "setAllowsHitTesting:")) l.setAllowsHitTesting_(false);
   whenGone(win, "setHidden:", 1);
   const vl = v.layer(), tmpLayer = C("CALayer").layer(), palettes = Object.create(null);

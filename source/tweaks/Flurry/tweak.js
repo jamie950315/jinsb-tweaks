@@ -2,7 +2,7 @@
 // Styles: Snow (3-depth soft flakes), Rain (slanted streaks), Sakura (fluttering petals),
 // Fireflies (drifting blinking glows), Fireworks (5 saturated nested rocket shells, no timers).
 // Note: emitterShape "line" rotates emissionLongitude by -90 deg on iOS 27; use "rectangle" (h=1).
-const VERSION = "0.1.1";
+const VERSION = "0.1.2";
 const FRONT_LEVEL = 99999900; // below Chroma edge glow (1e8), above SpringBoard UI
 const STYLES = ["Snow", "Rain", "Sakura", "Fireflies", "Fireworks"];
 const WHERE = ["Front", "Home"];
@@ -293,6 +293,13 @@ function shouldShow(c) {
 // An ordinary root controller lets iOS turn the window with a landscape app while the layers keep their portrait size. This one
 // from the Dynamic Island never turns, so the window stays fixed to the screen's own portrait coordinates.
 const fixedController = () => (C("SBSystemApertureCaptureVisibilityShimViewController") || C("UIViewController")).alloc().init();
+// A window made while the phone is sideways starts out turned, and the fixed controller would keep it that way for good.
+const ROTATE = "_rotateWindowToOrientation:updateStatusBar:duration:skipCallbacks:";
+function keepPortrait(win, frame) {
+  if (win.respondsToSelector_(ROTATE)) win._rotateWindowToOrientation_updateStatusBar_duration_skipCallbacks_(1, false, 0, true);
+  else log("Flurry: cannot straighten the overlay window");
+  win.setFrame_(frame);
+}
 // How far the front app is turned from portrait. The content is turned by hand to match, since the window never is.
 const turnAngle = orientation => ({ 2: Math.PI, 3: Math.PI / 2, 4: -Math.PI / 2 })[orientation] || 0;
 const frontOrientation = () => Number(ask(C("UIApplication").sharedApplication(), "activeInterfaceOrientation")) || 1;
@@ -309,7 +316,7 @@ function ensureWindow() {
   win.setClipsToBounds_(true); win.layer().setAllowsHitTesting_(false);
   const vc = fixedController();
   vc.view().setBackgroundColor_(C("UIColor").clearColor()); vc.view().setUserInteractionEnabled_(false);
-  win.setRootViewController_(vc); whenGone(win, "setHidden:", 1);
+  win.setRootViewController_(vc); keepPortrait(win, [0, 0, W, H]); whenGone(win, "setHidden:", 1);
   const ctx = ask(ask(scene, "delegate"), "_sbWindowSceneContext");
   const swc = ctx ? ask(ctx, "switcherController") : null;
   const wp = ctx ? ask(ctx, "wallpaperController") : null;

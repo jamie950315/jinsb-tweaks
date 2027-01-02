@@ -1,7 +1,7 @@
 // Chroma for jinsb, iOS 27: adjustable rainbow screen edge glow and home bar.
 // Homage to Edge and ChromaHomeBarX. All motion runs on the render server via Core Animation
 // (low preferredFrameRateRange, static rasterized mask, zero repeating timers, hooks defer work via after).
-const VERSION = "0.1.4";
+const VERSION = "0.1.5";
 const REPEAT_FOREVER = 1e9, WINDOW_LEVEL = 100000000, BAR_TAG = 0x43485201;
 const EDGE_ANIM = "chroma.edge", BAR_ANIM = "chroma.bar", DEFAULT_COLORS = "#00E5FF,#7C4DFF,#FF4081";
 const PILL_CLASSES = ["MTLumaDodgePillView", "MTStaticColorPillView", "CSAlwaysOnHomeAffordancePillView"];
@@ -437,6 +437,13 @@ function screenScale(scene, window) {
 // An ordinary root controller lets iOS turn the window with a landscape app while the layers keep their portrait size. This one
 // from the Dynamic Island never turns, so the window stays fixed to the screen's own portrait coordinates.
 const fixedController = () => (cls("SBSystemApertureCaptureVisibilityShimViewController") || cls("UIViewController")).alloc().init();
+// A window made while the phone is sideways starts out turned, and the fixed controller would keep it that way for good.
+const ROTATE = "_rotateWindowToOrientation:updateStatusBar:duration:skipCallbacks:";
+function keepPortrait(win, frame) {
+  if (win.respondsToSelector_(ROTATE)) win._rotateWindowToOrientation_updateStatusBar_duration_skipCallbacks_(1, false, 0, true);
+  else log("Chroma: cannot straighten the overlay window");
+  win.setFrame_(frame);
+}
 function ensureEdge() {
   if (edge) return edge;
   const scene = findScene();
@@ -453,7 +460,7 @@ function ensureEdge() {
   window.layer().setAllowsHitTesting_(false);
   const vc = fixedController();
   vc.view().setBackgroundColor_(cls("UIColor").clearColor()); vc.view().setUserInteractionEnabled_(false);
-  window.setRootViewController_(vc);
+  window.setRootViewController_(vc); keepPortrait(window, [0, 0, W, H]);
   whenGone(window, "setHidden:", 1);
   const host = cls("CALayer").layer(); host.setFrame_([0, 0, W, H]); host.setMasksToBounds_(true);
   const grad = cls("CAGradientLayer").layer(); grad.setType_("conic"); grad.setStartPoint_([0.5, 0.5]); grad.setEndPoint_([0.5, 0]);

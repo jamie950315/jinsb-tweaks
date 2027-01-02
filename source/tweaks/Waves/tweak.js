@@ -1,7 +1,7 @@
 // Waves for jinsb, iOS 27: Mitsuha-style music waves along the bottom of the lock screen.
 // Does NOT analyse audio (unreachable here): reacts to play/pause/track state with render-server
 // Core Animation loops only. Never reads or logs track title, artist, or album.
-const VERSION = "0.1.1", WINDOW_LEVEL = 100000000, REPEAT_FOREVER = 1e9, FPS_RANGE = [20, 60, 30];
+const VERSION = "0.1.2", WINDOW_LEVEL = 100000000, REPEAT_FOREVER = 1e9, FPS_RANGE = [20, 60, 30];
 const TRANSITION_SEC = 0.6, PREVIEW_SEC = 8, SAMPLE_SIDE = 8, CI_FORMAT_RGBA8 = 264;
 const STYLES = ["Wave", "Bars", "Line"];
 const FALLBACK_1 = [0.22, 0.74, 0.97], FALLBACK_2 = [0.55, 0.36, 0.96];
@@ -177,6 +177,13 @@ function findScene() {
 // An ordinary root controller lets iOS turn the window with a landscape app while the layers keep their portrait size. This one
 // from the Dynamic Island never turns, so the window stays fixed to the screen's own portrait coordinates.
 const fixedController = () => (C("SBSystemApertureCaptureVisibilityShimViewController") || C("UIViewController")).alloc().init();
+// A window made while the phone is sideways starts out turned, and the fixed controller would keep it that way for good.
+const ROTATE = "_rotateWindowToOrientation:updateStatusBar:duration:skipCallbacks:";
+function keepPortrait(win, frame) {
+  if (win.respondsToSelector_(ROTATE)) win._rotateWindowToOrientation_updateStatusBar_duration_skipCallbacks_(1, false, 0, true);
+  else log("Waves: cannot straighten the overlay window");
+  win.setFrame_(frame);
+}
 function ensureUI() {
   if (ui) return ui;
   const scene = findScene(); if (!scene) { warnOnce("scene", "no window scene"); return null; }
@@ -187,7 +194,7 @@ function ensureUI() {
   win.setUserInteractionEnabled_(false); win.setOpaque_(false); win.setHidden_(true); win.layer().setAllowsHitTesting_(false);
   const vc = fixedController(), v = vc.view();
   v.setBackgroundColor_(C("UIColor").clearColor()); v.setUserInteractionEnabled_(false); v.setFrame_([0, 0, W, H]);
-  win.setRootViewController_(vc); whenGone(win, "setHidden:", 1);
+  win.setRootViewController_(vc); keepPortrait(win, [0, 0, W, H]); whenGone(win, "setHidden:", 1);
   const stage = C("CALayer").layer(); stage.setAnchorPoint_([0.5, 1]); stage.setMasksToBounds_(true); stage.setOpacity_(0);
   v.layer().addSublayer_(stage);
   return (ui = { win, vc, view: v, stage, W, H, nodes: [], paths: [], sig: "" });

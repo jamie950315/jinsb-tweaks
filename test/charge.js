@@ -144,6 +144,7 @@ function makeEnv(initPrefs, initAC, initLevel) {
             setBackgroundColor_: count(() => {}),
             setUserInteractionEnabled_: count(function (x) { this._p.uie = x; }),
             setRootViewController_: count(function (vc) { this._p.vc = vc; }),
+            _rotateWindowToOrientation_updateStatusBar_duration_skipCallbacks_: count(() => {}),
             setHidden_: count(function (h) { this._p.hidden = h; }),
             respondsToSelector_: count(() => true)
           };

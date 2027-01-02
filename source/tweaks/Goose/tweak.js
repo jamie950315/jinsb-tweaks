@@ -5,7 +5,7 @@
 // Power-friendly design: every animation (including explicit turn transitions) carries preferredFrameRateRange,
 // no repeating timers or kept finished animations, shared active/rest cycles idle at 0%, and hooks stop work
 // when the display is off/dimmed, locked (unless enabled), hidden or gone in apps, or in Low Power Mode.
-const VERSION = "0.2.0", BOX = 42, MAX_MUD = 32, MAX_NOTES = 4, COLOR_MAX = 64;
+const VERSION = "0.2.1", BOX = 42, MAX_MUD = 32, MAX_NOTES = 4, COLOR_MAX = 64;
 const TOP_SAFE = 62, BOTTOM_SAFE = 26, EDGE_X = 18, NOTE_W = 92, NOTE_H = 44;
 const TURN_DUR = 0.22, REST_FADE_DUR = 0.35, EXIT_STAGGER = 0.8, MAX_WALK_DUR = 5.0;
 const EDGE_OUT_X = 28, EDGE_OUT_TOP = 28, EDGE_OUT_BOT = 38;
@@ -391,6 +391,13 @@ function applyContainerLayout(lay) {
     ui.fxLayer.setFrame_([0, 0, sw, sh]);
   });
 }
+// A window made while the phone is sideways starts out turned, and the fixed controller would keep it that way for good.
+const ROTATE = "_rotateWindowToOrientation:updateStatusBar:duration:skipCallbacks:";
+function keepPortrait(win, frame) {
+  if (win.respondsToSelector_(ROTATE)) win._rotateWindowToOrientation_updateStatusBar_duration_skipCallbacks_(1, false, 0, true);
+  else log("Goose: cannot straighten the overlay window");
+  win.setFrame_(frame);
+}
 function ensureOverlay() {
   if (ui) return true;
   initCaches();
@@ -416,7 +423,7 @@ function ensureOverlay() {
   const vc = vcCls.alloc().init(), host = vc.view();
   host.setFrame_([0, 0, baseW, baseH]); host.setBackgroundColor_(K.UIColor.clearColor());
   host.setUserInteractionEnabled_(false); host.layer().setAllowsHitTesting_(false);
-  win.setRootViewController_(vc); win.setHidden_(false); winHidden = false;
+  win.setRootViewController_(vc); keepPortrait(win, [0, 0, baseW, baseH]); win.setHidden_(false); winHidden = false;
   whenGone(win, "setHidden:", 1);
   const container = K.CALayer.layer();
   container.setAllowsHitTesting_(false);

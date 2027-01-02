@@ -1,7 +1,7 @@
 // Charge for jinsb, iOS 27: full-screen charging animation when power connects.
 // Core Animation runs all motion on the render server; classes, paths, colours, fonts and animations are cached
 // so each play() stays well under 300 cross-process ObjC messages.
-const VERSION = "0.1.1", TAG = "Charge:";
+const VERSION = "0.1.2", TAG = "Charge:";
 // SpringBoard updates isOnAC in this method, on plugging in, unplugging and every battery change.
 const CTRL_CLS = "SBChargingController", TRIG_SEL = "connectedDevicesDidChange:";
 const WIN_LEVEL = 100000000, COOLDOWN = 4, FADE_IN = 0.26, FADE_OUT = 0.45, PI = Math.PI, BEZ_K = 4 / 3, BEZ_C = 4 / (3 * PI);
@@ -314,6 +314,13 @@ function teardown() {
 // An ordinary root controller lets iOS turn the window with a landscape app while the layers keep their portrait size. This one
 // from the Dynamic Island never turns, so the window stays fixed to the screen's own portrait coordinates.
 const fixedController = () => (K("SBSystemApertureCaptureVisibilityShimViewController") || K("UIViewController")).alloc().init();
+// A window made while the phone is sideways starts out turned, and the fixed controller would keep it that way for good.
+const ROTATE = "_rotateWindowToOrientation:updateStatusBar:duration:skipCallbacks:";
+function keepPortrait(win, frame) {
+  if (win.respondsToSelector_(ROTATE)) win._rotateWindowToOrientation_updateStatusBar_duration_skipCallbacks_(1, false, 0, true);
+  else log("Charge: cannot straighten the overlay window");
+  win.setFrame_(frame);
+}
 // How far the front app is turned from portrait. The content is turned by hand to match, since the window never is.
 const turnAngle = orientation => ({ 2: Math.PI, 3: Math.PI / 2, 4: -Math.PI / 2 })[orientation] || 0;
 const frontOrientation = () => Number(ask(K("UIApplication").sharedApplication(), "activeInterfaceOrientation")) || 1;
@@ -334,7 +341,7 @@ function play(forcedLevel) {
     host.setFrame_([0, 0, W, H]); host.setBackgroundColor_(color(0, 0, 0, 0).ui); host.setUserInteractionEnabled_(false);
     vc.view().addSubview_(host);
     host.setCenter_([screenW / 2, screenH / 2]); root.setValue_forKeyPath_(turn, "transform.rotation.z");
-    win.setRootViewController_(vc); whenGone(win, "setHidden:", 1);
+    win.setRootViewController_(vc); keepPortrait(win, [0, 0, screenW, screenH]); whenGone(win, "setHidden:", 1);
 
     const dim = K("CALayer").layer(); dim.setFrame_([0, 0, W, H]); dim.setBackgroundColor_(color(0, 0, 0, cfg.dim).cg);
     root.addSublayer_(dim);

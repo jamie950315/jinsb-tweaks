@@ -1,7 +1,7 @@
 {
   "id": "dev.0ruka.waves",
   "name": "Waves",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "author": "Jamie",
   "description": "致敬 Mitsuha：播放音樂時在鎖定畫面底部顯示依專輯封面配色的半透明波浪。依播放狀態擺動，不會分析聲音。",
   "section": "Lock Screen",
