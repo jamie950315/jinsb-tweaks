@@ -1,7 +1,11 @@
 // Goose for jinsb, iOS 27: small, flat, outline-free 360-degree cartoon geese above Home Screen and apps.
 // In apps (default mode), geese walk off random screen edges after appsecs, peek occasionally, and walk back in on Home.
-// Passive tap recognition on SBHomeScreenWindow and page-scroll callbacks on SBRootFolderController drive reactions & pranks
-// without delaying/cancelling touches or polling. All overlays stay portrait-fixed and rotate one container CALayer.
+// The overlay window stays portrait-fixed via SBSystemApertureCaptureVisibilityShimViewController and rotates
+// a single container CALayer to match activeInterfaceOrientation in landscape.
+// Power-friendly design: every animation (including explicit turn transitions) carries preferredFrameRateRange,
+// no repeating timers or kept finished animations, shared active/rest cycles idle at 0%, and hooks stop work
+// when the display is off/dimmed, locked (unless enabled), hidden or gone in apps, or in Low Power Mode.
+// Passive tap recognition on SBHomeScreenWindow and page-scroll callbacks on SBRootFolderController drive reactions & pranks.
 const VERSION = "0.3.0", BOX = 42, MAX_MUD = 32, MAX_NOTES = 4, MAX_CRUMBS = 3, COLOR_MAX = 64;
 const TOP_SAFE = 62, BOTTOM_SAFE = 26, EDGE_X = 18, NOTE_W = 92, NOTE_H = 44;
 const TURN_DUR = 0.22, REST_FADE_DUR = 0.35, EXIT_STAGGER = 0.8, MAX_WALK_DUR = 5.0;
@@ -61,7 +65,7 @@ function frameRateRange(fps) {
 function restDurationForState(restSec, inapp, inAppNow) {
   const r = Math.max(0, Number(restSec) || 0);
   if (r <= 0) return 0;
-  return inAppNow && inapp === INAPP_FADE ? 0 : r;
+  return inAppNow && inapp === INAPP_FADE ? 0 : r; // such a visit ends by walking off instead
 }
 function orientationLayout(ori, baseW, baseH) {
   const o = Number(ori) || 1;
@@ -284,6 +288,7 @@ const clampBox = (x, y, w, h, sw, sh, topSafe, pad) => [clamp(x, pad, Math.max(p
 const angleDiff = (a, b) => { let d = (a - b) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return d; };
 
 // Oblique 3D -> 2D projection inside the 42x42 box (ground center at 21, 27).
+// Two thick round-capped capsules (tail->chest, chest->head) naturally form the iconic bean/heart/pill silhouettes.
 function poseForHeading(angle, stretch = 0) {
   const fx = Math.cos(angle), fy = Math.sin(angle), rx = -fy, ry = fx;
   const cx = BOX / 2, cy = 27.5;
@@ -295,9 +300,11 @@ function poseForHeading(angle, stretch = 0) {
   const eyeDist = 1.6, eyeSpread = 2.7, eyeZ = 12.5 + stretch * 1.4;
   const eyeL = proj((3.8 + stretch * 2.0 + eyeDist) * fx - eyeSpread * rx, (3.8 + stretch * 2.0 + eyeDist) * fy - eyeSpread * ry, eyeZ);
   const eyeR = proj((3.8 + stretch * 2.0 + eyeDist) * fx + eyeSpread * rx, (3.8 + stretch * 2.0 + eyeDist) * fy + eyeSpread * ry, eyeZ);
+  // Lift beak smoothly on upward diagonals so the lower eye clears beneath it instead of sitting centered on it.
   const beak = proj((3.8 + stretch * 2.0 + 4.4 + 0.5 * up) * fx, (3.8 + stretch * 2.0 + 4.4 + 0.5 * up) * fy, 9.6 + stretch * 1.2 + 5.2 * up);
   const footL = proj(-1.8 * fx - 4.7 * rx, -1.8 * fy - 4.7 * ry, -0.4);
   const footR = proj(-1.8 * fx + 4.7 * rx, -1.8 * fy + 4.7 * ry, -0.4);
+  // Show both eyes and beak across all front, diagonal, and sideways headings; hide only when walking away.
   const away = fy < -0.78;
   const faceFront = fy >= -0.72;
   return { fx, fy, tail, chest, head, eyeL, eyeR, beak, footL, footR, away, faceFront, eyeLOp: away ? 0 : 1, eyeROp: away ? 0 : 1, beakOp: away ? 0 : 1 };
@@ -322,10 +329,10 @@ function pickEdgePoint(sw, sh, scale, r = Math.random) {
   const padX = Math.min(sw * 0.25, 52), padY = Math.min(sh * 0.25, 80);
   const x = padX + u * Math.max(1, sw - padX * 2);
   const y = padY + u * Math.max(1, sh - padY * 2);
-  if (edge === 0) return [x, -EDGE_OUT_TOP * scale];
-  if (edge === 1) return [sw + EDGE_OUT_X * scale, y];
-  if (edge === 2) return [x, sh + EDGE_OUT_BOT * scale];
-  return [-EDGE_OUT_X * scale, y];
+  if (edge === 0) return [x, -EDGE_OUT_TOP * scale];       // top
+  if (edge === 1) return [sw + EDGE_OUT_X * scale, y];     // right
+  if (edge === 2) return [x, sh + EDGE_OUT_BOT * scale];   // bottom
+  return [-EDGE_OUT_X * scale, y];                         // left
 }
 const exitPoint = (from, sw, sh, scale) => [from[0] > sw / 2 ? sw + EDGE_OUT_X * scale : -EDGE_OUT_X * scale, clamp(from[1] + rand(-24, 24), TOP_SAFE + 40, sh - 44)];
 function pickAction(s, r = Math.random) {
@@ -433,7 +440,7 @@ function cg(rgb, a = 1) {
   let e = colorCache.get(k);
   if (!e) {
     const uiColor = K.UIColor.colorWithRed_green_blue_alpha_(rgb[0], rgb[1], rgb[2], a);
-    e = { ui: uiColor, cg: uiColor.CGColor() };
+    e = { ui: uiColor, cg: uiColor.CGColor() }; // retain UIColor so JSPtr never dangles in SpringBoard
     if (colorCache.size >= COLOR_MAX) colorCache.delete(colorCache.keys().next().value);
     colorCache.set(k, e);
   }
@@ -441,6 +448,7 @@ function cg(rgb, a = 1) {
 }
 function mkSeg(p0, p1) {
   const bp = K.UIBezierPath.bezierPath(); bp.moveToPoint_(p0); bp.addLineToPoint_(p1);
+  // cg is the raw pointer for setPath_; animation values need the object form.
   return { bp, cg: bp.CGPath(), obj: bp.performSelector_("CGPath") };
 }
 function mkCurve(from, cp, to) {
@@ -456,6 +464,8 @@ const displayActive = () => isDisplayActiveState(
 );
 const isLocked = () => !!lockMgr && canLocked && !!lockMgr.isUILocked();
 const isLowPower = () => !!procInfo && canLpm && !!procInfo.isLowPowerModeEnabled();
+const lpmPaused = (s = settings()) => !!s.lowpower && isLowPower();
+// 1 = Home Screen, 2 = app switcher, 3 = app
 const envMode = () => (switcherCtrl && canEnvMode ? Number(switcherCtrl.unlockedEnvironmentMode()) : 1);
 const activeOri = () => {
   const app = K && K.UIApplication ? K.UIApplication.sharedApplication() : null;
@@ -505,7 +515,7 @@ function buildGoose(index) {
     curveObj: null, carrying: false, justDropped: false, droppedAt: null,
     gait: "idle", colorsOn: null, lastScale: null, dead: false,
     walkState: "idle", // "idle" | "waitingIn" | "walkingIn" | "walkingOut" | "outside"
-    act: null, startles: [],
+    legTok: 0, act: null, startles: [],
   };
 }
 
@@ -515,6 +525,7 @@ function applyPose(g, angle, stretch, animate, fps) {
   g.lastAngle = angle; g.lastStretch = stretch; g.angle = angle; g.stretch = stretch;
   const q = poseForHeading(angle, stretch);
   const bObj = mkSeg(q.tail, q.chest), nObj = mkSeg(q.chest, q.head);
+  // Keep both previous and current UIBezierPath objects alive on the goose while Core Animation interpolates.
   g.prevBodyPathObj = prevBody; g.prevNeckPathObj = prevNeck;
   g.bodyPathObj = bObj; g.neckPathObj = nObj; g.pose = q;
   noAnim(() => {
@@ -553,15 +564,16 @@ const setScaleIfChanged = (g, scale) => {
 let ui = null, winHidden = true, geese = [], muds = [], notes = [], honks = [], fxTemps = [];
 let on = true, legGen = 0, phaseTok = 0, fadeTok = 0, actTok = 0;
 let baseW = 393, baseH = 852, curOri = 1, sw = 393, sh = 852;
+// One visit to apps: after appsecs the geese walk off random edges and stay away until Home is back.
 let vanished = false, visiting = false, visitTok = 0, needWalkIn = false;
 let phase = "stopped", lastActiveSec = 20, lastRestDur = 20, envQueued = false;
 
 // Interactive / mischief / peek state.
 let hooksInstalled = false, tapTarget = null, homeRec = null, homeHost = null;
-let lastTouchAt = Date.now(), lastEmptyTapAt = 0, crumbPendingTok = 0, crumbWaiting = false, scrollStartPage = null;
+let lastTouchAt = Date.now(), lastEmptyTapAt = 0, crumbPendingTok = 0, crumbWaiting = false, scrollStartPage = null, lastPageDot = null, skidFiredForScroll = false;
 let mischiefTok = 0, lastPrankKey = null, lastUsedBid = null;
 let iconCache = { page: null, items: [], frames: [] };
-let crumbs = [], activeBadgeTheft = null, goneViews = new Set();
+let crumbs = [], activeBadgeTheft = null;
 let peekTok = 0, peekScheduled = false, peekActive = false, peekGoose = null, peekPrevEdge = null, peekPrevPos = null, peekPrevIdx = -1, appEnteredAt = 0;
 
 const showWin = show => { if (ui && winHidden === show) { winHidden = !show; ui.win.setHidden_(!show); } };
@@ -607,6 +619,7 @@ function applyContainerLayout(lay) {
     ui.fxLayer.setFrame_([0, 0, sw, sh]);
   });
 }
+// A window made while the phone is sideways starts out turned, and the fixed controller would keep it that way for good.
 const ROTATE = "_rotateWindowToOrientation:updateStatusBar:duration:skipCallbacks:";
 function keepPortrait(win, frame) {
   if (win.respondsToSelector_(ROTATE)) win._rotateWindowToOrientation_updateStatusBar_duration_skipCallbacks_(1, false, 0, true);
@@ -934,9 +947,23 @@ function freezeGoose(g, scale, shouldClamp = true) {
   applyPose(g, g.angle, 0, false, curFps);
 }
 
-// Act layer: one active interactive/prank/peek act per goose with deterministic cleanup.
+// Act layer: one active interactive/prank/peek act per goose with deterministic cleanup and single-chain leg tokens.
+const bumpLeg = g => (g ? ++g.legTok : 0);
+function scheduleLeg(g, delay, myGen, fn) {
+  const lt = bumpLeg(g);
+  after(delay, () => {
+    if (!on || !g || g.dead || g.act || myGen !== legGen || lt !== g.legTok || phase !== "active" || g.walkState !== "idle") return;
+    fn();
+  });
+}
+function queueResume(g) {
+  if (!on || !g || g.dead || g.act || phase !== "active" || g.walkState !== "idle") return;
+  scheduleLeg(g, 0.01, legGen, () => nextLeg(g, legGen));
+}
+const NO_RESUME_REASONS = { replace: 1, stop: 1, clear: 1, leave: 1, count: 1, orient: 1, lock: 1, done: 1 };
 function startAct(g, type, cancelFn, meta) {
   cancelAct(g, "replace");
+  bumpLeg(g);
   const tok = ++actTok;
   const act = Object.assign({ type, tok, cancel: cancelFn || (() => {}), startedAt: Date.now() }, meta || {});
   g.act = act;
@@ -947,25 +974,35 @@ function cancelAct(g, reason) {
   const act = g && g.act;
   if (!act) return;
   g.act = null;
+  bumpLeg(g);
   try { act.cancel(reason || "cancel"); } catch (e) { log("Goose: act cancel", String(e)); }
+  if (!NO_RESUME_REASONS[reason]) queueResume(g);
+}
+function cancelBadgeTheft(reason) {
+  const bt = activeBadgeTheft;
+  if (!bt) return;
+  const g = bt.goose;
+  if (g && g.act && g.act.type === "badge") cancelAct(g, reason || "cancel");
+  else restoreBadgeTheft(bt, reason || "cancel");
 }
 function cancelAllActs(reason) {
   for (const g of geese) cancelAct(g, reason);
   clearAllCrumbs();
-  if (activeBadgeTheft) restoreBadgeTheft(activeBadgeTheft, reason);
+  cancelBadgeTheft(reason);
   endPeek(reason);
 }
 function finishActAndResume(g, tok) {
   if (!isActLive(g, tok)) return;
   const act = g.act; g.act = null;
+  bumpLeg(g);
   try { act.cancel("done"); } catch (_) {}
   if (!on || g.dead || !ui) return;
   if (phase === "active" && g.walkState === "idle") nextLeg(g, legGen);
   else if (phase === "resting") { setGait(g, "stand"); applyPose(g, g.angle, 0, true, settings().fps); }
 }
 
-function canReactOnHome() {
-  if (!on || !ui || winHidden || !displayActive() || isLocked() || envMode() !== 1 || isLowPower()) return false;
+function canReactOnHome(s = settings()) {
+  if (!on || !ui || winHidden || !displayActive() || isLocked() || envMode() !== 1 || lpmPaused(s)) return false;
   if (phase !== "active" && phase !== "resting") return false;
   if (geese.some(g => g.walkState === "walkingOut" || g.walkState === "outside")) return false;
   return true;
@@ -1005,6 +1042,7 @@ function readEnv() {
 
 function nextLeg(g, myGen) {
   if (!on || myGen !== legGen || g.dead || !ui || g.act) return;
+  bumpLeg(g);
   if (phase === "leaving") {
     if (g.walkState === "idle") walkOutGoose(g, settings(), myGen, visitTok);
     return;
@@ -1019,15 +1057,15 @@ function nextLeg(g, myGen) {
     const to = noteEnd ? [clamp(noteEnd[0] + (g.pos[0] > sw / 2 ? -24 : 24) * s.scale, 28, sw - 28), clamp(noteEnd[1] + 8 * s.scale, TOP_SAFE + 28, sh - 24)] : pickTarget(g.pos, sw, sh, s.scale);
     const dur = clamp(curveLen(g.pos, makeCurve(g.pos, to, 0), to) / (86 * s.speed), 1.2, 5.0);
     moveLeg(g, to, dur, false, false, s.scale, s.fps, noteEnd ? makeNote(s.text) : null, noteEnd);
-    if (noteEnd) { g.justDropped = true; g.droppedAt = noteEnd; return after(dur + 0.06, () => nextLeg(g, myGen)); }
-    return after(dur + 0.25, () => nextLeg(g, myGen));
+    if (noteEnd) { g.justDropped = true; g.droppedAt = noteEnd; return scheduleLeg(g, dur + 0.06, myGen, () => nextLeg(g, myGen)); }
+    return scheduleLeg(g, dur + 0.25, myGen, () => nextLeg(g, myGen));
   }
   if (g.justDropped) {
     g.justDropped = false;
     const to = pickTarget(g.pos, sw, sh, s.scale, Math.random, g.droppedAt, 110); g.droppedAt = null;
     const dur = clamp(curveLen(g.pos, makeCurve(g.pos, to, 12), to) / (118 * s.speed), 0.9, 4.5);
     moveLeg(g, to, dur, true, s.mud && Math.random() < 0.5, s.scale, s.fps, null, null);
-    return after(dur + rand(0.2, 0.6), () => nextLeg(g, myGen));
+    return scheduleLeg(g, dur + rand(0.2, 0.6), myGen, () => nextLeg(g, myGen));
   }
   const act = pickAction(s);
   if (act === "stand") {
@@ -1039,33 +1077,32 @@ function nextLeg(g, myGen) {
         const spot = pickRestSpot(p, cache.frames, sw, sh, s.scale);
         const dur = clamp(Math.hypot(spot[0] - p[0], spot[1] - p[1]) / (66 * s.speed), 0.45, 2.2);
         moveLeg(g, spot, dur, false, false, s.scale, s.fps, null, null);
-        return after(dur + 0.05, () => {
-          if (myGen !== legGen || phase !== "active" || g.act || g.dead) return;
+        return scheduleLeg(g, dur + 0.05, myGen, () => {
           setGait(g, "stand");
           if (g.stretch !== 0) applyPose(g, g.angle, 0, true, s.fps);
           g.eyeL.addAnimation_forKey_(A.lookX, "look"); g.eyeR.addAnimation_forKey_(A.lookX, "look"); g.beak.addAnimation_forKey_(A.lookX, "look");
-          after(rand(1.6, 3.0), () => nextLeg(g, myGen));
+          scheduleLeg(g, rand(1.6, 3.0), myGen, () => nextLeg(g, myGen));
         });
       }
     }
     setGait(g, "stand");
     if (g.stretch !== 0) applyPose(g, g.angle, 0, true, s.fps);
     g.eyeL.addAnimation_forKey_(A.lookX, "look"); g.eyeR.addAnimation_forKey_(A.lookX, "look"); g.beak.addAnimation_forKey_(A.lookX, "look");
-    return after(rand(1.6, 3.0), () => nextLeg(g, myGen));
+    return scheduleLeg(g, rand(1.6, 3.0), myGen, () => nextLeg(g, myGen));
   }
   if (act === "honk") {
     setGait(g, "honk"); applyPose(g, g.angle, 1, true, s.fps);
-    showHonk(g, s.scale); return after(1.25, () => nextLeg(g, myGen));
+    showHonk(g, s.scale); return scheduleLeg(g, 1.25, myGen, () => nextLeg(g, myGen));
   }
   if (act === "note") {
     const to = exitPoint(g.pos, sw, sh, s.scale), dur = clamp(Math.hypot(to[0] - g.pos[0], to[1] - g.pos[1]) / (105 * s.speed), 1.0, 4.0);
     g.carrying = true; moveLeg(g, to, dur, true, s.mud && Math.random() < 0.5, s.scale, s.fps, null, null);
-    return after(dur + 0.3, () => nextLeg(g, myGen));
+    return scheduleLeg(g, dur + 0.3, myGen, () => nextLeg(g, myGen));
   }
   const fast = act === "run", to = pickTarget(g.pos, sw, sh, s.scale);
   const dur = clamp(curveLen(g.pos, makeCurve(g.pos, to, 10), to) / ((fast ? 148 : 66) * s.speed), 0.9, 6.5);
   moveLeg(g, to, dur, fast, s.mud && Math.random() < (fast ? 0.85 : 0.45), s.scale, s.fps, null, null);
-  after(dur + (fast ? rand(0.1, 0.4) : rand(0.25, 0.9)), () => nextLeg(g, myGen));
+  scheduleLeg(g, dur + (fast ? rand(0.1, 0.4) : rand(0.25, 0.9)), myGen, () => nextLeg(g, myGen));
 }
 
 // ==========================================
@@ -1176,13 +1213,13 @@ function cancelRunningPranks(reason) {
       cancelAct(g, reason); any = true;
     }
   }
-  if (activeBadgeTheft) { restoreBadgeTheft(activeBadgeTheft, reason); any = true; }
+  if (activeBadgeTheft) { cancelBadgeTheft(reason); any = true; }
   return any;
 }
 function isMischiefEligible(s) {
   if (!on || !ui || winHidden || phase !== "active" || s.mischief <= 0) return false;
   if (!s.peck && !s.badge) return false;
-  if (!displayActive() || isLocked() || envMode() !== 1 || isLowPower() || vanished) return false;
+  if (!displayActive() || isLocked() || envMode() !== 1 || lpmPaused(s) || vanished) return false;
   if (Date.now() - lastTouchAt < LINGER_SEC * 1000) return false;
   if (activeBadgeTheft) return false;
   if (geese.some(g => g.act && (g.act.type === "peck" || g.act.type === "badge" || g.act.type === "crumb"))) return false;
@@ -1192,7 +1229,7 @@ function isMischiefEligible(s) {
 function scheduleMischief(afterDelaySec) {
   cancelMischiefTimer();
   const s = settings();
-  if (s.mischief <= 0 || (!s.peck && !s.badge) || !on || phase !== "active" || envMode() !== 1 || isLocked()) return;
+  if (s.mischief <= 0 || (!s.peck && !s.badge) || !on || phase !== "active" || envMode() !== 1 || isLocked() || lpmPaused(s)) return;
   const tok = mischiefTok;
   const wait = afterDelaySec != null ? afterDelaySec : mischiefPause(s.mischief);
   if (wait <= 0) return;
@@ -1201,7 +1238,7 @@ function scheduleMischief(afterDelaySec) {
     const cs = settings();
     if (!isMischiefEligible(cs)) {
       const sinceTouch = (Date.now() - lastTouchAt) / 1000;
-      if (on && phase === "active" && cs.mischief > 0 && (cs.peck || cs.badge) && envMode() === 1 && !isLocked() && !isLowPower()) {
+      if (on && phase === "active" && cs.mischief > 0 && (cs.peck || cs.badge) && envMode() === 1 && !isLocked() && !lpmPaused(cs) && displayActive()) {
         scheduleMischief(sinceTouch < LINGER_SEC ? Math.max(0.5, LINGER_SEC - sinceTouch + 0.15) : Math.max(1.5, mischiefPause(cs.mischief) * 0.5));
       }
       return;
@@ -1303,19 +1340,12 @@ function startPeckAct(g, entry) {
   return true;
 }
 
-function registerBadgeWhenGone(bv) {
-  if (!bv || goneViews.has(bv)) return;
-  if (goneViews.size >= 24) return;
-  goneViews.add(bv);
-  try { whenGone(bv, "setAlpha:", 1); } catch (_) {}
-}
 function hideRealBadge(bt) {
   if (!bt || !bt.badgeLayer || bt.hidden) return;
-  registerBadgeWhenGone(bt.badgeView);
   bt.hidden = true;
-  // Use a finite opacity animation so model opacity stays untouched and always expires cleanly.
+  // Use a short finite opacity animation so model opacity stays untouched and auto-expires if unloaded.
   const anim = K.CABasicAnimation.animationWithKeyPath_("opacity");
-  anim.setFromValue_(0); anim.setToValue_(0); anim.setDuration_(12.0);
+  anim.setFromValue_(0); anim.setToValue_(0); anim.setDuration_(6.0);
   capAnim(anim, curFps);
   noAnim(() => bt.badgeLayer.addAnimation_forKey_(anim, "goose.badgeHide"));
 }
@@ -1323,7 +1353,6 @@ function unhideRealBadge(bt) {
   if (!bt || !bt.hidden) return;
   bt.hidden = false;
   try { if (bt.badgeLayer) bt.badgeLayer.removeAnimationForKey_("goose.badgeHide"); } catch (_) {}
-  try { if (bt.badgeView && has(bt.badgeView, "setAlpha:")) bt.badgeView.setAlpha_(bt.origAlpha); } catch (_) {}
 }
 function restoreBadgeTheft(bt, reason) {
   if (!bt) return;
@@ -1399,8 +1428,7 @@ function startBadgeTheft(g, entry) {
   const grabPt = clampOnScreen([bf[0] + bf[2] / 2 - 12 * s.scale, bf[1] + bf[3] / 2 + 16 * s.scale], s.scale, sw, sh);
   const bt = {
     goose: g, iconView: entry.iconView, badgeView: bv, badgeLayer: bl,
-    origText: live.badgeText, origAlpha: has(bv, "alpha") ? Number(bv.alpha()) : 1,
-    badgeFrame: bf, hidden: false, dropped: false, copyLayer: null,
+    origText: live.badgeText, badgeFrame: bf, hidden: false, dropped: false, copyLayer: null,
   };
   activeBadgeTheft = bt;
   const a = startAct(g, "badge", reason => {
@@ -1446,28 +1474,34 @@ function startBadgeTheft(g, entry) {
 // ==========================================
 // Bread Crumbs
 // ==========================================
-function removeCrumb(c) {
+function removeCrumb(c, reason) {
   if (!c) return;
-  if (c.layer) removeFxTemp(c.layer);
+  c.removed = true;
+  if (c.layer) { removeFxTemp(c.layer); c.layer = null; }
   const i = crumbs.indexOf(c); if (i >= 0) crumbs.splice(i, 1);
+  if (reason !== "eaten") {
+    for (const g of geese) {
+      if (g.act && g.act.type === "crumb" && g.act.crumbId === c.id) cancelAct(g, reason || "crumbGone");
+    }
+  }
 }
 function clearAllCrumbs() {
   crumbPendingTok++;
   crumbWaiting = false;
-  while (crumbs.length) removeCrumb(crumbs[0]);
+  while (crumbs.length) removeCrumb(crumbs[0], "clear");
 }
 function spawnCrumb(pt) {
   if (!on || !ui || !settings().crumb || !canReactOnHome() || !isHomeEligible()) return;
-  while (crumbs.length >= MAX_CRUMBS) removeCrumb(crumbs[0]);
+  while (crumbs.length >= MAX_CRUMBS) removeCrumb(crumbs[0], "evict");
   const layer = makeCrumbLayer(pt);
   noAnim(() => ui.fxLayer.addSublayer_(layer));
   fxTemps.push(layer);
-  const c = { pt: [pt[0], pt[1]], layer, eaten: false, id: ++actTok };
+  const c = { pt: [pt[0], pt[1]], layer, eaten: false, removed: false, id: ++actTok, runners: [], state: { done: false, squabbling: false } };
   crumbs.push(c);
   // Schedule fade if nobody reaches it within ~6 s.
   noAnim(() => layer.setOpacity_(0));
   layer.addAnimation_forKey_(A.crumbFade, "fade");
-  after(CRUMB_FADE_SEC + 0.05, () => { if (!c.eaten && crumbs.indexOf(c) >= 0) removeCrumb(c); });
+  after(CRUMB_FADE_SEC + 0.05, () => { if (!c.eaten && !c.removed && crumbs.indexOf(c) >= 0) removeCrumb(c, "fade"); });
   dispatchCrumbRunners(c);
 }
 
@@ -1476,68 +1510,77 @@ function dispatchCrumbRunners(c) {
   const eligible = geese.filter(g => !g.dead && g.walkState === "idle" && (!g.act || g.act.type !== "badge"));
   if (!eligible.length) return;
   const pickIdx = nearestIndices(eligible.map(g => currentPos(g)), c.pt, 2);
-  const runners = pickIdx.map(i => eligible[i]);
-  const arrival = [];
-  const winnerIdx = runners.length > 1 ? Math.floor(Math.random() * runners.length) : 0;
-  const state = { done: false, squabbling: false };
+  const picked = pickIdx.map(i => eligible[i]);
+  const winnerIdx = picked.length > 1 ? Math.floor(Math.random() * picked.length) : 0;
 
-  for (let i = 0; i < runners.length; i++) {
-    const g = runners[i];
-    const isWinner = i === winnerIdx;
+  const resolveEat = () => {
+    if (c.state.done || c.eaten || c.removed) return;
+    const live = c.runners.filter(r => isActLive(r.g, r.tok));
+    if (!live.length) return;
+    c.state.done = true; c.eaten = true;
+    removeCrumb(c, "eaten");
+    const winObj = live.find(r => r.isWinner) || live[0];
+    for (const r of live) {
+      if (r === winObj) {
+        setGait(r.g, "stand");
+        applyPose(r.g, Math.PI / 2, 0, true, s.fps);
+        playWiggle(r.g);
+        after(0.7, () => finishActAndResume(r.g, r.tok));
+      } else {
+        if (s.honk) showHonk(r.g, s.scale);
+        const away = pickTarget(r.g.pos, sw, sh, s.scale, Math.random, c.pt, 95);
+        const fd = clamp(Math.hypot(away[0] - r.g.pos[0], away[1] - r.g.pos[1]) / (135 * s.speed), 0.4, 1.2);
+        moveLeg(r.g, away, fd, true, false, s.scale, s.fps, null, null);
+        after(fd + 0.08, () => finishActAndResume(r.g, r.tok));
+      }
+    }
+  };
+  const checkReady = () => {
+    if (c.state.done || c.eaten || c.removed || c.state.squabbling) return;
+    const live = c.runners.filter(r => isActLive(r.g, r.tok));
+    if (!live.length) return;
+    if (live.some(r => !r.arrived)) return;
+    if (live.length > 1) {
+      c.state.squabbling = true;
+      for (let j = 0; j < live.length; j++) {
+        const r = live[j];
+        setGait(r.g, "run");
+        const push = K.CAKeyframeAnimation.animationWithKeyPath_("transform.translation.x");
+        const sgn = j === 0 ? 1 : -1;
+        push.setValues_([0, sgn * 7, -sgn * 4, sgn * 8, 0]); push.setDuration_(0.95); capAnim(push, s.fps);
+        r.g.wobble.addAnimation_forKey_(push, "squab");
+      }
+      after(0.98, resolveEat);
+    } else {
+      resolveEat();
+    }
+  };
+
+  for (let i = 0; i < picked.length; i++) {
+    const g = picked[i];
     const pos = stopGooseMotion(g);
+    let rec = null;
     const a = startAct(g, "crumb", () => {
       g.wobble.removeAnimationForKey_("wiggle");
       g.wobble.removeAnimationForKey_("squab");
+      const idx = rec ? c.runners.indexOf(rec) : -1;
+      if (idx >= 0) c.runners.splice(idx, 1);
+      // If partner dropped out while the other is already waiting, let the survivor eat immediately.
+      if (!c.state.done && !c.eaten && !c.removed) after(0.01, checkReady);
     }, { crumbId: c.id });
+    rec = { g, tok: a.tok, isWinner: i === winnerIdx, arrived: false };
+    c.runners.push(rec);
     showBang(g, s.scale);
-    const side = runners.length > 1 ? (i === 0 ? -16 : 16) * s.scale : (pos[0] < c.pt[0] ? -14 : 14) * s.scale;
+    const side = picked.length > 1 ? (i === 0 ? -16 : 16) * s.scale : (pos[0] < c.pt[0] ? -14 : 14) * s.scale;
     const target = clampOnScreen([c.pt[0] + side, c.pt[1] + 6 * s.scale], s.scale, sw, sh);
     const dur = clamp(Math.hypot(target[0] - pos[0], target[1] - pos[1]) / (165 * s.speed), 0.3, 1.4);
     moveLeg(g, target, dur, true, false, s.scale, s.fps, null, null);
     after(dur + 0.04, () => {
-      if (!isActLive(g, a.tok) || c.eaten || state.done || crumbs.indexOf(c) < 0) { finishActAndResume(g, a.tok); return; }
-      arrival.push({ g, tok: a.tok, isWinner });
-      if (arrival.length < runners.length && runners.length > 1) {
-        setGait(g, "stand");
-        applyPose(g, Math.atan2(c.pt[1] - g.pos[1], c.pt[0] - g.pos[0]), 0.4, true, s.fps);
-        return;
-      }
-      if (state.squabbling) return;
-      state.squabbling = true;
-      const resolveEat = () => {
-        if (state.done || c.eaten) return;
-        state.done = true; c.eaten = true;
-        removeCrumb(c);
-        for (const r of arrival) {
-          if (!isActLive(r.g, r.tok)) continue;
-          if (r.isWinner) {
-            setGait(r.g, "stand");
-            applyPose(r.g, Math.PI / 2, 0, true, s.fps);
-            playWiggle(r.g);
-            after(0.7, () => finishActAndResume(r.g, r.tok));
-          } else {
-            if (s.honk) showHonk(r.g, s.scale);
-            const away = pickTarget(r.g.pos, sw, sh, s.scale, Math.random, c.pt, 95);
-            const fd = clamp(Math.hypot(away[0] - r.g.pos[0], away[1] - r.g.pos[1]) / (135 * s.speed), 0.4, 1.2);
-            moveLeg(r.g, away, fd, true, false, s.scale, s.fps, null, null);
-            after(fd + 0.08, () => finishActAndResume(r.g, r.tok));
-          }
-        }
-      };
-      if (arrival.length > 1) {
-        for (let j = 0; j < arrival.length; j++) {
-          const r = arrival[j];
-          if (!isActLive(r.g, r.tok)) continue;
-          setGait(r.g, "run");
-          const push = K.CAKeyframeAnimation.animationWithKeyPath_("transform.translation.x");
-          const sgn = j === 0 ? 1 : -1;
-          push.setValues_([0, sgn * 7, -sgn * 4, sgn * 8, 0]); push.setDuration_(0.95); capAnim(push, s.fps);
-          r.g.wobble.addAnimation_forKey_(push, "squab");
-        }
-        after(0.98, resolveEat);
-      } else {
-        resolveEat();
-      }
+      if (!isActLive(g, a.tok) || c.eaten || c.removed || c.state.done || crumbs.indexOf(c) < 0) { finishActAndResume(g, a.tok); return; }
+      rec.arrived = true;
+      setGait(g, "stand");
+      applyPose(g, Math.atan2(c.pt[1] - g.pos[1], c.pt[0] - g.pos[0]), 0.4, true, s.fps);
+      checkReady();
     });
   }
 }
@@ -1630,14 +1673,14 @@ function endPeek(reason) {
 }
 function isPeekEligible(s) {
   if (!on || !ui || !s.peek || s.inapp !== INAPP_FADE) return false;
-  if (!vanished || !displayActive() || isLocked() || envMode() !== 3 || isLowPower()) return false;
+  if (!vanished || !displayActive() || isLocked() || envMode() !== 3 || lpmPaused(s)) return false;
   if (switcherCoord && ask(switcherCoord, "isAnySwitcherVisible")) return false;
   return geese.length > 0;
 }
 function schedulePeek(first) {
   cancelPeekTimer();
   const s = settings();
-  if (!on || !s.peek || s.inapp !== INAPP_FADE || !vanished || isLocked() || envMode() !== 3 || isLowPower()) return;
+  if (!on || !s.peek || s.inapp !== INAPP_FADE || !vanished || !displayActive() || isLocked() || envMode() !== 3 || lpmPaused(s)) return;
   const elapsed = appEnteredAt > 0 ? (Date.now() - appEnteredAt) / 1000 : 0;
   let wait = peekPause(s.peeksecs, !!first);
   if (first && elapsed < 10) wait = Math.max(wait, 10 - elapsed);
@@ -1648,7 +1691,7 @@ function schedulePeek(first) {
     peekScheduled = false;
     const cs = settings();
     if (!isPeekEligible(cs)) {
-      if (on && cs.peek && cs.inapp === INAPP_FADE && vanished && !isLocked() && envMode() === 3 && !isLowPower()) schedulePeek(false);
+      if (on && cs.peek && cs.inapp === INAPP_FADE && vanished && displayActive() && !isLocked() && envMode() === 3 && !lpmPaused(cs)) schedulePeek(false);
       return;
     }
     startPeek(cs, tok);
@@ -1766,7 +1809,7 @@ function enterActive(s, env) {
     if (g.dead) continue;
     g.walkState = "idle";
     if (i === 0) nextLeg(g, myGen);
-    else after(i * 0.25 + rand(0, 0.15), () => nextLeg(g, myGen));
+    else scheduleLeg(g, i * 0.25 + rand(0, 0.15), myGen, () => nextLeg(g, myGen));
   }
   const restDur = restDurationForState(s.rest, s.inapp, env.inAppNow);
   lastRestDur = restDur;
@@ -1810,13 +1853,14 @@ function walkOutGoose(g, s, myGen, tok) {
 
 function walkInGoose(g, s, myGen, from) {
   if (myGen !== legGen || phase !== "active" || !on || g.dead) return;
+  const lt = bumpLeg(g);
   g.pos = [from[0], from[1]];
   g.walkState = "walkingIn";
   const to = pickTarget(from, sw, sh, s.scale);
   const dur = walkDuration(curveLen(from, makeCurve(from, to, 0), to), s.speed, 0.6, MAX_WALK_DUR);
   moveLeg(g, to, dur, false, false, s.scale, s.fps, null, null);
   after(dur + 0.05, () => {
-    if (myGen !== legGen || phase !== "active" || !on || g.dead) return;
+    if (myGen !== legGen || lt !== g.legTok || phase !== "active" || !on || g.dead || g.act) return;
     g.walkState = "idle";
     nextLeg(g, myGen);
   });
@@ -1841,9 +1885,10 @@ function enterWalkingIn(s, env) {
     });
     g.pos = startPos;
     g.walkState = "waitingIn";
+    const lt = bumpLeg(g);
     const delay = i === 0 ? rand(0, 0.15) : rand(0.1, EXIT_STAGGER);
     after(delay, () => {
-      if (myGen !== legGen || phase !== "active" || !on || g.dead || g.walkState !== "waitingIn") return;
+      if (myGen !== legGen || lt !== g.legTok || phase !== "active" || !on || g.dead || g.walkState !== "waitingIn") return;
       walkInGoose(g, settings(), myGen, g.pos);
     });
   }
@@ -1868,9 +1913,10 @@ function turnBackIn(s, env) {
       noAnim(() => { g.root.setPosition_(startPos); g.root.setZPosition_(startPos[1]); });
       g.pos = startPos;
       g.walkState = "waitingIn";
+      const lt = bumpLeg(g);
       const delay = i === 0 ? rand(0, 0.15) : rand(0.1, EXIT_STAGGER);
       after(delay, () => {
-        if (myGen !== legGen || phase !== "active" || !on || g.dead || g.walkState !== "waitingIn") return;
+        if (myGen !== legGen || lt !== g.legTok || phase !== "active" || !on || g.dead || g.walkState !== "waitingIn") return;
         walkInGoose(g, settings(), myGen, g.pos);
       });
     } else if (g.walkState === "walkingOut") {
@@ -1946,6 +1992,7 @@ function syncOrientation(s) {
     checkAllOutside(tok);
     return true;
   }
+  // phase === "active"
   const myGen = ++legGen;
   for (const g of geese) {
     if (g.dead) continue;
@@ -1953,9 +2000,10 @@ function syncOrientation(s) {
       const startPos = pickEdgePoint(sw, sh, s.scale);
       g.pos = startPos;
       noAnim(() => { g.root.setPosition_(startPos); g.root.setZPosition_(startPos[1]); });
+      const lt = bumpLeg(g);
       const delay = rand(0, EXIT_STAGGER);
       after(delay, () => {
-        if (myGen !== legGen || phase !== "active" || !on || g.dead || g.walkState !== "waitingIn") return;
+        if (myGen !== legGen || lt !== g.legTok || phase !== "active" || !on || g.dead || g.walkState !== "waitingIn") return;
         walkInGoose(g, settings(), myGen, g.pos);
       });
       continue;
@@ -1975,7 +2023,7 @@ function syncGeese(s, deferStart) {
   if (!s.notes) dropLayers(notes);
   if (!s.honk) dropLayers(honks);
   if (!s.crumb) clearAllCrumbs();
-  if (!s.badge && activeBadgeTheft) restoreBadgeTheft(activeBadgeTheft, "pref");
+  if (!s.badge && activeBadgeTheft) cancelBadgeTheft("pref");
   if (!s.peck) for (const g of geese) if (g.act && g.act.type === "peck") cancelAct(g, "pref");
   if (!s.react) for (const g of geese) if (g.act && (g.act.type === "look" || g.act.type === "startle" || g.act.type === "cross" || g.act.type === "skid")) cancelAct(g, "pref");
   const prevFps = curFps;
@@ -1992,7 +2040,7 @@ function syncGeese(s, deferStart) {
     applyPose(g, rand(0, Math.PI * 2), 0, false, s.fps);
     noAnim(() => { g.root.setPosition_(g.pos); g.root.setZPosition_(g.pos[1]); setScaleIfChanged(g, s.scale); });
     paintGoose(g, s.colors); noAnim(() => ui.gooseLayer.addSublayer_(g.root)); geese.push(g);
-    if (!deferStart && phase === "active") { const myGen = legGen; after(rand(0.15, 0.9), () => nextLeg(g, myGen)); }
+    if (!deferStart && phase === "active") scheduleLeg(g, rand(0.15, 0.9), legGen, () => nextLeg(g, legGen));
   }
   for (const g of geese) {
     paintGoose(g, s.colors);
@@ -2051,6 +2099,7 @@ function evaluate(reason) {
     syncOrientation(s);
     const wasLeaving = phase === "leaving";
     let cameFromPref = false;
+    // A changed setting brings vanished/leaving geese back for a preview, then starts a fresh visit.
     if (reason === "pref" && (visiting || vanished || wasLeaving)) {
       if (vanished) { vanished = false; needWalkIn = true; cameFromPref = true; }
       else if (wasLeaving) cameFromPref = true;
@@ -2063,12 +2112,12 @@ function evaluate(reason) {
     if (vanished && env0.atHome && !env0.locked) { vanished = false; needWalkIn = true; }
     const env = readEnv(), mode = computeMode(s, env);
     if (mode === "hidden") {
-      if (vanished && env.inAppNow && s.inapp === INAPP_FADE && s.peek && env.screenActive && !env.locked && !env.lowPower) {
+      if (vanished && env.inAppNow && s.inapp === INAPP_FADE && s.peek && env.screenActive && !env.locked && !lpmPaused(s)) {
         if (!peekActive && !peekScheduled) schedulePeek(true);
       } else {
         endPeek("hidden");
       }
-      if (!env.inAppNow || env.locked || !env.screenActive || env.lowPower) endPeek("hidden");
+      if (!env.inAppNow || env.locked || !env.screenActive || lpmPaused(s)) endPeek("hidden");
       const wasEnteringOrLeaving = phase === "leaving" || geese.some(g => g.walkState === "waitingIn" || g.walkState === "walkingIn" || g.walkState === "outside");
       if (s.inapp === INAPP_HIDE && env.inAppNow && !env.locked && env.screenActive) needWalkIn = true;
       else if (!vanished && wasEnteringOrLeaving) needWalkIn = true;
@@ -2076,10 +2125,10 @@ function evaluate(reason) {
       if (phase !== "stopped" || (!winHidden && !peekActive)) { stopAllAnimations(s, false, true); phase = "stopped"; if (!peekActive) showWin(false); }
       return;
     }
-    if (peekActive && (env.atHome || env.locked || !env.screenActive || env.lowPower || !s.peek || s.inapp !== INAPP_FADE)) {
+    if (peekActive && (env.atHome || env.locked || !env.screenActive || lpmPaused(s) || !s.peek || s.inapp !== INAPP_FADE)) {
       endPeek("state");
     }
-    if (reason === "pref" && activeBadgeTheft) restoreBadgeTheft(activeBadgeTheft, "pref");
+    if (reason === "pref" && activeBadgeTheft) cancelBadgeTheft("pref");
     const walkInOnHome = needWalkIn && (env.atHome || cameFromPref);
     if (needWalkIn && !env.atHome && !cameFromPref && !env.locked) needWalkIn = false;
     const willWalkIn = mode === "run" && (walkInOnHome || (wasLeaving && (env.atHome || env.locked || s.inapp !== INAPP_FADE || cameFromPref)));
@@ -2195,7 +2244,7 @@ function installHooks() {
       orig(coord, ctx);
       try {
         recordLastAppFromTransition(ctx);
-        if (activeBadgeTheft) restoreBadgeTheft(activeBadgeTheft, "app");
+        if (activeBadgeTheft) cancelBadgeTheft("app");
         if (on) queueEnv("app");
       } catch (_) {}
     });
@@ -2219,14 +2268,43 @@ function installHooks() {
   } else log("Goose: gesture target unavailable:", TARGET_CLS, TARGET_SEL);
 
   // Page-change begin/end callbacks (no per-frame scroll ticks).
+  // SBIconListPageControl setCurrentPage: fires mid-slide once the target page dot changes (earlier than DidEndScrolling).
+  if (classHas("SBIconListPageControl", "setCurrentPage:")) {
+    hook("SBIconListPageControl", "setCurrentPage:", (self, orig, pageIdx) => {
+      const idx = Number(pageIdx);
+      orig(pageIdx);
+      try {
+        if (!on || !rootFolderCtrl) return;
+        const rfv = ask(rootFolderCtrl, "rootFolderView");
+        const pc = ask(rfv, "pageControl");
+        if (!pc || !same(self, pc)) return;
+        const prev = lastPageDot;
+        lastPageDot = idx;
+        if (prev === null || !Number.isFinite(prev) || !Number.isFinite(idx) || idx === prev) return;
+        if (!isHomeEligible()) return;
+        skidFiredForScroll = true;
+        cancelRunningPranks("page");
+        invalidateIconCache();
+        const dir = idx > prev ? -1 : 1;
+        after(0.01, () => {
+          try { if (on) triggerSkid(dir); } catch (e) { log("Goose: skid", String(e)); }
+        });
+      } catch (e) { log("Goose: pageDot", String(e)); }
+    });
+  } else log("Goose: SBIconListPageControl setCurrentPage: unavailable");
   if (classHas("SBRootFolderController", "folderViewWillBeginScrolling:")) {
     hook("SBRootFolderController", "folderViewWillBeginScrolling:", (self, orig, fv) => {
       orig(fv);
       try {
         if (!on) return;
         scrollStartPage = Number(ask(self, "currentPageIndex"));
+        const rfv = ask(self, "rootFolderView");
+        const pc = ask(rfv, "pageControl");
+        if (pc && has(pc, "currentPage")) lastPageDot = Number(pc.currentPage());
+        skidFiredForScroll = false;
         lastTouchAt = Date.now();
         crumbPendingTok++;
+        crumbWaiting = false;
         cancelRunningPranks("page");
         cancelMischiefTimer();
       } catch (e) { log("Goose: pageBegin", String(e)); }
@@ -2238,10 +2316,15 @@ function installHooks() {
       try {
         if (!on) return;
         const start = scrollStartPage;
+        const alreadySkidded = skidFiredForScroll;
         scrollStartPage = null;
+        skidFiredForScroll = false;
         const newPage = Number(ask(self, "currentPageIndex"));
+        const rfv = ask(self, "rootFolderView");
+        const pc = ask(rfv, "pageControl");
+        if (pc && has(pc, "currentPage")) lastPageDot = Number(pc.currentPage());
         invalidateIconCache();
-        if (Number.isFinite(start) && Number.isFinite(newPage) && newPage !== start) {
+        if (!alreadySkidded && Number.isFinite(start) && Number.isFinite(newPage) && newPage !== start) {
           cancelRunningPranks("page");
           const dir = newPage > start ? -1 : 1;
           after(0.02, () => {

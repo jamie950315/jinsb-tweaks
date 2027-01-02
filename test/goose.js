@@ -282,6 +282,10 @@ assert.ok(!src.includes("VANISH_DUR"), "must remove unused fade constants");
 assert.ok(!src.includes("STAND_DUR"), "must remove unused stand constant");
 assert.ok(!src.includes("APPEAR_DUR"), "must remove unused appear constant");
 assert.ok(!src.includes("fadeGeese"), "must remove unused fadeGeese function");
+assert.ok(!src.includes("goneViews"), "must not retain badge views via goneViews");
+assert.ok(!src.includes("setAlpha_("), "must not mutate badge view alpha directly");
+assert.ok(src.includes("lpmPaused"), "must use unified lpmPaused helper");
+assert.ok(src.includes("g.legTok"), "must guard per-goose leg callbacks with legTok");
 assert.ok(src.includes("setPreferredFrameRateRange_"), "must cap animation frame rate");
 
 console.log("Goose: pure 360-degree geometry, reaction, mischief, peek, and power checks ok");
