@@ -455,6 +455,14 @@ function mkCurve(from, cp, to) {
   const bp = K.UIBezierPath.bezierPath(); bp.moveToPoint_(from); bp.addQuadCurveToPoint_controlPoint_(to, cp);
   return { bp, cg: bp.CGPath() };
 }
+// Straight move along a path: a [x, y] array is no CGPoint value, so from/to values cannot carry positions.
+function slideAnim(from, to, dur, fps, tf) {
+  const seg = mkSeg(from, to), a = K.CAKeyframeAnimation.animationWithKeyPath_("position");
+  a.setPath_(seg.cg); a.setDuration_(dur);
+  if (tf) a.setTimingFunction_(tf);
+  capAnim(a, fps);
+  return a;
+}
 const noAnim = fn => { const T = K.CATransaction; T.begin(); T.setDisableActions_(true); try { fn(); } finally { T.commit(); } };
 
 const displayActive = () => isDisplayActiveState(
@@ -859,8 +867,9 @@ function makeBadgeCopy(text, size) {
   l.setBounds_([0, 0, w, h]); l.setCornerRadius_(h / 2);
   l.setBackgroundColor_(cg(BADGE_RED, 1));
   const t = K.CATextLayer.layer();
-  t.setFrame_([0, Math.round((h - 14) / 2), w, 16]); t.setContentsScale_(device.scale || 3);
-  t.setString_(text); t.setFont_("Helvetica-Bold"); t.setFontSize_(12.5); t.setAlignmentMode_("center"); t.setForegroundColor_(cg([1, 1, 1]));
+  t.setFrame_([0, (h - 20) / 2, w, 20]); t.setContentsScale_(device.scale || 3);
+  // No setFont_: it makes the layer drop its colour and size. The default face matches the real badge.
+  t.setString_(text); t.setFontSize_(16); t.setAlignmentMode_("center"); t.setForegroundColor_(cg([1, 1, 1]));
   l.addSublayer_(t);
   return l;
 }
@@ -1186,12 +1195,8 @@ function triggerSkid(dir) {
     const dur = rand(0.28, 0.38);
     applyPose(g, g.angle, 0.25, true, s.fps);
     noAnim(() => { g.root.setPosition_(to); g.root.setZPosition_(to[1]); });
-    const slide = K.CABasicAnimation.animationWithKeyPath_("position");
-    slide.setFromValue_(pos); slide.setToValue_(to); slide.setDuration_(dur);
     const tf = cls("CAMediaTimingFunction") ? cls("CAMediaTimingFunction").functionWithName_("easeOut") : null;
-    if (tf) slide.setTimingFunction_(tf);
-    capAnim(slide, s.fps);
-    g.root.addAnimation_forKey_(slide, "pos");
+    g.root.addAnimation_forKey_(slideAnim(pos, to, dur, s.fps, tf), "pos");
     g.pos = to;
     setGait(g, "run");
     const lean = K.CAKeyframeAnimation.animationWithKeyPath_("transform.rotation.z");
@@ -1717,11 +1722,8 @@ function startPeek(s, tok) {
   applyPose(g, spot.lookAngle, 0.4, false, s.fps);
   showWin(true);
 
-  const slideIn = K.CABasicAnimation.animationWithKeyPath_("position");
-  slideIn.setFromValue_(spot.hiddenPos); slideIn.setToValue_(spot.peekPos); slideIn.setDuration_(0.45);
-  capAnim(slideIn, s.fps);
   noAnim(() => g.root.setPosition_(spot.peekPos));
-  g.root.addAnimation_forKey_(slideIn, "pos");
+  g.root.addAnimation_forKey_(slideAnim(spot.hiddenPos, spot.peekPos, 0.45, s.fps), "pos");
   g.pos = spot.peekPos;
 
   const hold = rand(1.5, 3.0);
@@ -1737,11 +1739,9 @@ function startPeek(s, tok) {
   });
   after(0.45 + hold, () => {
     if (tok !== peekTok || !peekActive) return;
-    const out = K.CABasicAnimation.animationWithKeyPath_("position");
-    out.setFromValue_(g.pos); out.setToValue_(spot.hiddenPos); out.setDuration_(0.35);
-    capAnim(out, s.fps);
+    const from = g.pos;
     noAnim(() => g.root.setPosition_(spot.hiddenPos));
-    g.root.addAnimation_forKey_(out, "pos");
+    g.root.addAnimation_forKey_(slideAnim(from, spot.hiddenPos, 0.35, s.fps), "pos");
     g.pos = spot.hiddenPos;
     after(0.4, () => {
       if (tok !== peekTok || !peekActive) return;
